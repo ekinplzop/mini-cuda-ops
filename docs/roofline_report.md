@@ -181,7 +181,7 @@ All **7/7 Phase 2 Audit Report items** were implemented and verified:
 
 - **P0-1 (`w4a16_gemv.cu`)**: Shifted magic bias from `0x6400/0x6408` to **`0x5000/0x5008`** (`(q-8)/32.0`) with `scale * 32.0f` in FP32 — eliminates FP16 accumulation overflow on outlier activations up to `|x| = 65504` with **zero extra instructions/registers** (verified `9000.0` & `50000.0` regression tests and unchanged `qwen7b_mlp_m1 = 630.28 GB/s / 79.5%` measured ceiling, `3.34×` vs FP16).
 - **P0-2 (`rope.cu`, `torch_ops.cpp`, `qwen2_runner.py`)**: Full device/shape/dtype/`attn_mask` checks, `0 <= pos < max_seq` bounds guards in both `fused_rope` and `kv_cache_update`, length checks in `Qwen2Runner`, and `kv_cache_update` added to `test_phase2_opcheck`.
-- **P1-1 (`qwen2_runner.py`)**: Enabled `use_custom_hgemm=True` in `W4A16Linear` so Prefill runs Phase 1 `hgemm(version=5)`. *(`Qwen2.5-7B-Instruct` W4A16 shards are downloading from ModelScope; E2E benchmark will follow once download completes.)*
+- **P1-1 (`qwen2_runner.py`)**: Enabled `use_custom_hgemm=True` in `W4A16Linear` so Prefill runs Phase 1 `hgemm(version=5)`. Verified end-to-end on `Qwen2.5-7B-Instruct (W4A16)` in Section 3.3b below.
 - **P1-2 (`w4a16_pack.cu`)**: Switched to asymmetric range-preserving scale `max(w_max / 7, -w_min / 8)` with `1.0e-7f` FP16-safe floor (matching `mini-infer` `Q4_0`), cutting `Qwen2.5-1.5B` bilingual PPL delta from **`+20.35%` -> `+9.14%`** (virtually identical to `mini-infer`'s **`+8.88%`**!).
 - **P1-3 (`rope.cu`, `torch_ops.cpp`, `triton_ops/*`)**: Eliminated `.clone()` in CUDA/Triton `fused_rope`, added 16B alignment guards in `w4a16_dequant`/`w4a16_gemv` (cloning unaligned `x` slice), and added `.is_contiguous()` / empty / `tl.int64` offset hardening to all Triton ops.
 - **P2-1 & P2-2 (`quantize.py`, `qwen2_runner.py`, `bench_e2e_qwen.py`)**: GPU-side `argmax` buffer (eliminating 63 per-token `.item()` D2H syncs -> **`no_graph` jumped `133.45 -> 229.68–242.87 tok/s`**), `enable_gqa=True` tested (found PyTorch 2.11 SDPA+mask+GQA slowdown to `83 tok/s`, kept `repeat_interleave` for Phase 2 mode and replaced entirely with custom Phase 3 `paged_decode_attn`!), optional `--quantize-lm-head`, `m==0` fast return, `reset_kv()` after graph capture, and `max_new_tokens <= 1` guard.
@@ -247,6 +247,25 @@ Hand-written PTX Tensor Core `mma.sync.m16n8k16` + `ldmatrix.x4{.trans}` + `cp.a
 | **`mini-cuda-ops` (`custom_w4a16_paged_cudagraph`, Phase 3)** | **`443.20`** | `142.15` | `1.26 GiB` | `35.96` (`+8.93%`) | **`5.37×`** | **`13.01×`** |
 
 *(Note: Replacing `repeat_interleave` + `attn_mask` with our custom `paged_kv_cache_update` + `paged_decode_attn` inside CUDA Graph delivers a consistent **`1.46×` end-to-end jump** over Phase 2 CUDA Graph — peaking at `464.89 tok/s` pre-tune and `443.20 tok/s` in the post-tune run depending on WSL2 boost clocks — while matching `mini-infer` PPL degradation **`+8.93%` vs `+8.88%`**.)*
+
+
+### 3.3b End-to-End `Qwen2.5-7B-Instruct` W4A16 on 16 GB RTX 5070 Ti (`e2e_qwen7b.json`, `e2e_qwen7b_qhead.json`)
+
+`Qwen2.5-7B-Instruct` (~15.2 GB in FP16) cannot fit in 16 GB VRAM natively; streaming `W4A16` loading fits comfortably in **`5.51–5.53 GiB`** peak VRAM (FP16 `lm_head`) with **zero `NaN`**, validating P0-1 outlier safety on real 7B activations, and **`64/64` exact greedy prefix match** across all modes (`prompt_len=43`, `max_new_tokens=64`, `ppl_tokens=133`).
+
+| `lm_head` | Mode | Decode (`tok/s`) | 63-Step (ms) | Peak VRAM | Bilingual PPL | Greedy Match | vs `no_graph` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| FP16 (`1.09 GiB`) | `custom_w4a16_no_graph` | `108.15` | `582.53` | `5.51 GiB` | `25.0256` | `64/64` | `1.00×` |
+| FP16 (`1.09 GiB`) | `custom_w4a16_cudagraph` (Phase 2) | `121.54` | `518.35` | `5.51 GiB` | `25.0256` | `64/64` | `1.12×` |
+| FP16 (`1.09 GiB`) | **`custom_w4a16_paged_cudagraph` (Phase 3)** | **`149.31`** | **`421.95`** | **`5.53 GiB`** | **`25.0284`** (`+0.01%`) | **`64/64`** | **`1.38×`** |
+| W4A16 (`~0.27 GiB`) | `custom_w4a16_no_graph` | `123.77` | `508.99` | `6.56 GiB`* | `26.2135` | `64/64` | `1.00×` |
+| W4A16 (`~0.27 GiB`) | `custom_w4a16_cudagraph` (Phase 2) | `139.94` | `450.20` | `6.56 GiB`* | `26.2135` | `64/64` | `1.13×` |
+| W4A16 (`~0.27 GiB`) | **`custom_w4a16_paged_cudagraph` (Phase 3)** | **`175.62`** | **`358.73`** | `6.56 GiB`* | **`26.2157`** (`+4.75%` vs FP16 head) | **`64/64`** | **`1.42×`** |
+
+**Key Observations**:
+- **Phase 3 Paged Split-KV inside CUDA Graph** gives **`+22.8%`** on 7B with FP16 `lm_head` (`121.54 -> 149.31 tok/s`) and **`+25.5%`** with W4A16 `lm_head` (`139.94 -> 175.62 tok/s`).
+- **Effective end-to-end bandwidth**: With W4A16 `lm_head`, reading `~3.37 GB` of packed weights per token (`~6.53B` non-embedding params at `4.125 bits/param`) at **`175.62 tok/s`** sustains **`~591 GB/s`** across the full transformer (`74.6%` of the measured `792.42 GB/s` read-only ceiling, `66.0%` of theoretical `896.06 GB/s` GDDR7 peak).
+- *`*` Peak VRAM note*: With `--quantize-lm-head`, `eval_ppl` prefill (`M=132 > 8`) transiently materializes `w4a16_dequant` + `.t().contiguous()` (`~2.18 GiB`) for the `152064 × 3584` `lm_head`, bumping peak VRAM during prefill from `5.53 -> 6.56 GiB` even though steady decode weight footprint shrinks by `~0.8 GiB`.
 
 ### 3.4 Phase 3 Verification Gates
 
