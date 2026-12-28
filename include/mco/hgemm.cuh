@@ -32,6 +32,8 @@ void launch_hgemm_v0_naive(const __half* A, const __half* B, __half* C,
                            int M, int N, int K, cudaStream_t stream);
 void launch_hgemm_v1_smem_tile(const __half* A, const __half* B, __half* C,
                                int M, int N, int K, cudaStream_t stream);
+void launch_hgemm_v1_smem_tile_bf16(const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
+                                    int M, int N, int K, cudaStream_t stream);
 void launch_hgemm_v2_vec4_reg_tile(const __half* A, const __half* B, __half* C,
                                    int M, int N, int K, cudaStream_t stream);
 void launch_hgemm_v3_swizzle(const __half* A, const __half* B, __half* C,
@@ -43,7 +45,7 @@ void launch_hgemm_v5_mma_sync_fp16(const __half* A, const __half* B, __half* C,
 void launch_hgemm_v5_mma_sync_bf16(const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
                                    int M, int N, int K, cudaStream_t stream);
 
-// Optional tuning selector for benchmarking v5 tile configs (0 = auto, 1 = 128x128x32 s3, 2 = 128x256x32 s3, 3 = 128x128x32 s4)
+// Tile config selector for v5 FP16 tuning (0=auto, 1=128x128x32 s3, 2=128x256x32 s3, 3=128x128x32 s4).
 void launch_hgemm_v5_mma_sync_fp16_cfg(const __half* A, const __half* B, __half* C,
                                        int M, int N, int K, int cfg, cudaStream_t stream);
 

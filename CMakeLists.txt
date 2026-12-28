@@ -37,7 +37,7 @@ target_include_directories(mco_core PUBLIC
 
 # Keep HGEMM without --use_fast_math so FP32 accumulation meets strict parity gates.
 target_compile_options(mco_core PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>
+    $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>
     $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra>
 )
 
@@ -45,8 +45,8 @@ target_link_libraries(mco_core PUBLIC CUDA::cudart)
 
 add_executable(bench_memcpy_bw benchmarks/bench_memcpy_bw.cu)
 target_link_libraries(bench_memcpy_bw PRIVATE mco_core)
-target_compile_options(bench_memcpy_bw PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>)
+target_compile_options(bench_memcpy_bw PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>)
 
 add_executable(bench_hgemm benchmarks/bench_hgemm.cu)
 target_link_libraries(bench_hgemm PRIVATE mco_core CUDA::cublas)
-target_compile_options(bench_hgemm PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>)
+target_compile_options(bench_hgemm PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>)

@@ -7,6 +7,10 @@ name = "mini-cuda-ops"
 version = "0.1.0"
 description = "CUDA C++ & Triton LLM core kernels targeting RTX 5070 Ti (sm_120)"
 requires-python = ">=3.10"
+dependencies = ["torch", "triton"]
+
+[project.optional-dependencies]
+dev = ["pytest", "numpy"]
 
 [tool.setuptools.packages.find]
 where = ["python"]

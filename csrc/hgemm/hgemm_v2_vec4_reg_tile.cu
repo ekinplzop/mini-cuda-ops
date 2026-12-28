@@ -52,7 +52,7 @@ __global__ void hgemm_v2_vec4_reg_tile_kernel(const __half* __restrict__ A,
         const int gc_a = k0 + a_col_l;
         uint4 va = make_uint4(0, 0, 0, 0);
         if (gr_a < M && gc_a + 7 < K) {
-            va = *reinterpret_cast<const uint4*>(A + gr_a * K + gc_a);
+            va = *reinterpret_cast<const uint4*>(A + static_cast<size_t>(gr_a) * K + gc_a);
         }
         const __half* va_h = reinterpret_cast<const __half*>(&va);
         #pragma unroll
@@ -64,7 +64,7 @@ __global__ void hgemm_v2_vec4_reg_tile_kernel(const __half* __restrict__ A,
         const int gc_b = block_col + b_col_l;
         uint4 vb = make_uint4(0, 0, 0, 0);
         if (gr_b < K && gc_b + 7 < N) {
-            vb = *reinterpret_cast<const uint4*>(B + gr_b * N + gc_b);
+            vb = *reinterpret_cast<const uint4*>(B + static_cast<size_t>(gr_b) * N + gc_b);
         }
         *reinterpret_cast<uint4*>(&Bs[b_row_l][b_col_l]) = vb;
 
@@ -103,7 +103,7 @@ __global__ void hgemm_v2_vec4_reg_tile_kernel(const __half* __restrict__ A,
             for (int j = 0; j < kTN; ++j) {
                 const int gc = col0 + j;
                 if (gc < N) {
-                    C[gr * N + gc] = __float2half_rn(acc[i][j]);
+                    C[static_cast<size_t>(gr) * N + gc] = __float2half_rn(acc[i][j]);
                 }
             }
         }

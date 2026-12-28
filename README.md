@@ -35,3 +35,7 @@ python3 scripts/verify_env.py
 pytest -v tests/test_phase0_smoke.py
 bash scripts/profile_ncu.sh
 ```
+
+## Reproducibility Note
+
+Benchmarks flush L2 cache outside CUDA Events and compare against same-run baselines (`cuBLAS` / `read_only_float4`). Under dynamic GPU boost clocks (especially on WSL2), expect minor `±1–3%` cross-run variance unless clocks are locked on the host (`nvidia-smi -lgc`).

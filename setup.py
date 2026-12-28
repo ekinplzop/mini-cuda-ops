@@ -29,7 +29,7 @@ setup(
                 "csrc/bindings/torch_ops.cpp",
             ],
             include_dirs=[str(ROOT / "include")],
-            extra_compile_args={"cxx": ["-O3", "-std=c++17", "-Wall"], "nvcc": nvcc_flags},
+            extra_compile_args={"cxx": ["-O3", "-std=c++17", "-Wall", "-Wextra"], "nvcc": nvcc_flags},
         )
     ],
     cmdclass={"build_ext": BuildExtension},

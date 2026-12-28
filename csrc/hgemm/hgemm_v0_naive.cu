@@ -1,6 +1,8 @@
 #include "mco/common.cuh"
 #include "mco/hgemm.cuh"
 
+#include <cstddef>
+
 namespace mco {
 namespace {
 
@@ -16,9 +18,10 @@ __global__ void hgemm_v0_naive_kernel(const __half* __restrict__ A,
 
     float acc = 0.0f;
     for (int k = 0; k < K; ++k) {
-        acc += __half2float(A[row * K + k]) * __half2float(B[k * N + col]);
+        acc += __half2float(A[static_cast<size_t>(row) * K + k]) *
+               __half2float(B[static_cast<size_t>(k) * N + col]);
     }
-    C[row * N + col] = __float2half_rn(acc);
+    C[static_cast<size_t>(row) * N + col] = __float2half_rn(acc);
 }
 
 }  // namespace

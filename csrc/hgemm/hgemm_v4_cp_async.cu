@@ -56,7 +56,7 @@ __global__ void hgemm_v4_cp_async_kernel(const __half* __restrict__ A,
     const int gr_a = block_row + a_row_l;
     const int gc_b = block_col + b_col_vec * 8;
     const bool valid_a_row = (gr_a < M);
-    const bool valid_b_col = (gc_b < N);
+    const bool valid_b_col = (gc_b + 7 < N);
 
     const int num_tiles = (K + kBK - 1) / kBK;
 
@@ -64,7 +64,7 @@ __global__ void hgemm_v4_cp_async_kernel(const __half* __restrict__ A,
         const int k0 = tile_idx * kBK;
         const int gc_a = k0 + a_col_vec * 8;
         const int gr_b = k0 + b_row_l;
-        const bool pred_a = valid_a_row && (gc_a < K);
+        const bool pred_a = valid_a_row && (gc_a + 7 < K);
         const bool pred_b = (gr_b < K) && valid_b_col;
         cp_async_cg_16b(&As[stage][a_row_l][a_col_swiz],
                         A + (pred_a ? (static_cast<size_t>(gr_a) * K + gc_a) : 0),
@@ -150,11 +150,11 @@ __global__ void hgemm_v4_cp_async_kernel(const __half* __restrict__ A,
                 __half out_h[8];
                 #pragma unroll
                 for (int j = 0; j < 8; ++j) out_h[j] = __float2half_rn(acc[i][j]);
-                *reinterpret_cast<uint4*>(C + gr * N + col0) = *reinterpret_cast<uint4*>(out_h);
+                *reinterpret_cast<uint4*>(C + static_cast<size_t>(gr) * N + col0) = *reinterpret_cast<uint4*>(out_h);
             } else {
                 #pragma unroll
                 for (int j = 0; j < 8; ++j) {
-                    if (col0 + j < N) C[gr * N + col0 + j] = __float2half_rn(acc[i][j]);
+                    if (col0 + j < N) C[static_cast<size_t>(gr) * N + col0 + j] = __float2half_rn(acc[i][j]);
                 }
             }
         }

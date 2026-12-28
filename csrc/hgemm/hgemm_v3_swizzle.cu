@@ -58,7 +58,7 @@ __global__ void hgemm_v3_swizzle_kernel(const __half* __restrict__ A,
         const int gc_a = k0 + a_col_l;
         uint4 va = make_uint4(0, 0, 0, 0);
         if (gr_a < M && gc_a + 7 < K) {
-            va = *reinterpret_cast<const uint4*>(A + gr_a * K + gc_a);
+            va = *reinterpret_cast<const uint4*>(A + static_cast<size_t>(gr_a) * K + gc_a);
         }
         const __half* va_h = reinterpret_cast<const __half*>(&va);
         // Transpose A into padded As[k][m]
@@ -72,7 +72,7 @@ __global__ void hgemm_v3_swizzle_kernel(const __half* __restrict__ A,
         const int gc_b = block_col + b_col_l;
         uint4 vb = make_uint4(0, 0, 0, 0);
         if (gr_b < K && gc_b + 7 < N) {
-            vb = *reinterpret_cast<const uint4*>(B + gr_b * N + gc_b);
+            vb = *reinterpret_cast<const uint4*>(B + static_cast<size_t>(gr_b) * N + gc_b);
         }
         const int b_c = swiz_col(b_row_l, b_col_l >> 3);
         *reinterpret_cast<uint4*>(&Bs[b_row_l][b_c]) = vb;
@@ -116,12 +116,12 @@ __global__ void hgemm_v3_swizzle_kernel(const __half* __restrict__ A,
                 for (int j = 0; j < 8; ++j) {
                     out_h[j] = __float2half_rn(acc[i][j]);
                 }
-                *reinterpret_cast<uint4*>(C + gr * N + col0) = *reinterpret_cast<uint4*>(out_h);
+                *reinterpret_cast<uint4*>(C + static_cast<size_t>(gr) * N + col0) = *reinterpret_cast<uint4*>(out_h);
             } else {
                 #pragma unroll
                 for (int j = 0; j < 8; ++j) {
                     if (col0 + j < N) {
-                        C[gr * N + col0 + j] = __float2half_rn(acc[i][j]);
+                        C[static_cast<size_t>(gr) * N + col0 + j] = __float2half_rn(acc[i][j]);
                     }
                 }
             }

@@ -3,6 +3,8 @@
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
+#include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace mco {
@@ -86,6 +88,13 @@ __device__ __forceinline__ uint32_t pack2<__nv_bfloat16>(float lo, float hi) {
     __nv_bfloat162 b2 = __floats2bfloat162_rn(lo, hi);
     return *reinterpret_cast<const uint32_t*>(&b2);
 }
+
+template <typename T>
+__device__ __forceinline__ T scalar_from_float(float x);
+template <>
+__device__ __forceinline__ __half scalar_from_float<__half>(float x) { return __float2half_rn(x); }
+template <>
+__device__ __forceinline__ __nv_bfloat16 scalar_from_float<__nv_bfloat16>(float x) { return __float2bfloat16_rn(x); }
 
 // Generic high-throughput Tensor Core HGEMM kernel:
 //   - L2 Cache CTA Swizzling (GROUP_M = 8)
@@ -190,7 +199,7 @@ __global__ void hgemm_v5_mma_sync_kernel(const T* __restrict__ A,
         const int chunk_idx = tid + l * THREADS;
         b_r[l] = chunk_idx / B_CHUNKS;
         b_c[l] = chunk_idx % B_CHUNKS;
-        b_col_valid[l] = (block_col + b_c[l] * 8) < N;
+        b_col_valid[l] = (block_col + b_c[l] * 8 + 7) < N;
     }
 
     auto issue_stage = [&](int stage, int tile_idx) {
@@ -198,7 +207,7 @@ __global__ void hgemm_v5_mma_sync_kernel(const T* __restrict__ A,
         #pragma unroll
         for (int l = 0; l < A_LOADS; ++l) {
             const int gc = k0 + a_c[l] * 8;
-            const bool pred = a_row_valid[l] && (gc < K);
+            const bool pred = a_row_valid[l] && (gc + 7 < K);
             const int gr = block_row + a_r[l];
             cp_async_cg_16b(a_smem_ptr(stage, a_r[l], a_c[l]),
                             A + (pred ? (static_cast<size_t>(gr) * K + gc) : 0),
@@ -315,6 +324,9 @@ __global__ void hgemm_v5_mma_sync_kernel(const T* __restrict__ A,
                     *reinterpret_cast<uint32_t*>(C + static_cast<size_t>(r1) * N + c) =
                         pack2<T>(acc[im][in][2], acc[im][in][3]);
                 }
+            } else if (c < N) {
+                if (r0 < M) C[static_cast<size_t>(r0) * N + c] = scalar_from_float<T>(acc[im][in][0]);
+                if (r1 < M) C[static_cast<size_t>(r1) * N + c] = scalar_from_float<T>(acc[im][in][2]);
             }
         }
     }
@@ -323,13 +335,28 @@ __global__ void hgemm_v5_mma_sync_kernel(const T* __restrict__ A,
 template <typename T, int BM, int BN, int BK, int WARPS_M, int WARPS_N, int STAGES>
 void launch_v5_impl(const T* A, const T* B, T* C, int M, int N, int K, cudaStream_t stream) {
     constexpr int smem_bytes = STAGES * (BM * BK + BK * BN) * static_cast<int>(sizeof(T));
-    static bool attr_set = false;
-    if (!attr_set && smem_bytes > 48 * 1024) {
-        MCO_CUDA_CHECK(cudaFuncSetAttribute(
-            hgemm_v5_mma_sync_kernel<T, BM, BN, BK, WARPS_M, WARPS_N, STAGES>,
-            cudaFuncAttributeMaxDynamicSharedMemorySize,
-            smem_bytes));
-        attr_set = true;
+    if (smem_bytes > 48 * 1024) {
+        static std::array<std::atomic<bool>, 16> attr_set{};
+        int dev = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess) return;
+        if (dev >= 0 && dev < static_cast<int>(attr_set.size())) {
+            if (!attr_set[dev].load(std::memory_order_acquire)) {
+                if (cudaFuncSetAttribute(
+                        hgemm_v5_mma_sync_kernel<T, BM, BN, BK, WARPS_M, WARPS_N, STAGES>,
+                        cudaFuncAttributeMaxDynamicSharedMemorySize,
+                        smem_bytes) != cudaSuccess) {
+                    return;
+                }
+                attr_set[dev].store(true, std::memory_order_release);
+            }
+        } else {
+            if (cudaFuncSetAttribute(
+                    hgemm_v5_mma_sync_kernel<T, BM, BN, BK, WARPS_M, WARPS_N, STAGES>,
+                    cudaFuncAttributeMaxDynamicSharedMemorySize,
+                    smem_bytes) != cudaSuccess) {
+                return;
+            }
+        }
     }
     const int grid_m = static_cast<int>(ceil_div(M, BM));
     const int grid_n = static_cast<int>(ceil_div(N, BN));
@@ -371,6 +398,11 @@ void launch_hgemm_v5_mma_sync_fp16(const __half* A, const __half* B, __half* C,
 void launch_hgemm_v5_mma_sync_bf16(const __nv_bfloat16* A, const __nv_bfloat16* B, __nv_bfloat16* C,
                                    int M, int N, int K, cudaStream_t stream) {
     if (M <= 0 || N <= 0 || K <= 0) return;
+    if ((K % 8 != 0) || (N % 8 != 0) ||
+        (((reinterpret_cast<uintptr_t>(A) | reinterpret_cast<uintptr_t>(B) | reinterpret_cast<uintptr_t>(C)) & 0xF) != 0)) {
+        launch_hgemm_v1_smem_tile_bf16(A, B, C, M, N, K, stream);
+        return;
+    }
     launch_v5_impl<__nv_bfloat16, 128, 128, 32, 2, 4, 3>(A, B, C, M, N, K, stream);
 }
 

@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
@@ -40,6 +41,7 @@ ErrorStats compare_with_ref<__half>(const std::vector<__half>& out, const std::v
     for (size_t i = 0; i < out.size(); ++i) {
         const double o = static_cast<double>(__half2float(out[i]));
         const double r = static_cast<double>(__half2float(ref[i]));
+        if (!std::isfinite(o) || !std::isfinite(r)) return {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
         const double d = std::abs(o - r);
         diff_sq += d * d; ref_sq += r * r;
         if (d > max_abs) max_abs = d;
@@ -54,6 +56,7 @@ ErrorStats compare_with_ref<__nv_bfloat16>(const std::vector<__nv_bfloat16>& out
     for (size_t i = 0; i < out.size(); ++i) {
         const double o = static_cast<double>(__bfloat162float(out[i]));
         const double r = static_cast<double>(__bfloat162float(ref[i]));
+        if (!std::isfinite(o) || !std::isfinite(r)) return {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
         const double d = std::abs(o - r);
         diff_sq += d * d; ref_sq += r * r;
         if (d > max_abs) max_abs = d;
@@ -176,6 +179,7 @@ int main(int argc, char** argv) {
         std::printf("\n=== v5 Tile Config Sweep (%dx%dx%d FP16, cuBLAS=%.2f TFLOPS) ===\n", M, N, K, tf_cb);
         const char* names[4] = {"auto", "128x128x32_s3", "128x256x32_s3", "128x128x32_s4"};
         for (int c = 1; c <= 3; ++c) {
+            MCO_CUDA_CHECK(cudaMemset(dC, 0xFF, static_cast<size_t>(M) * N * sizeof(__half)));
             const auto r = mco::benchmark_kernel(
                 [&]() { mco::launch_hgemm_v5_mma_sync_fp16_cfg(dA, dB, dC, M, N, K, c, nullptr); }, 10, 30, true);
             MCO_CUDA_CHECK(cudaMemcpy(hOut.data(), dC, hOut.size() * sizeof(__half), cudaMemcpyDeviceToHost));
@@ -240,6 +244,7 @@ int main(int argc, char** argv) {
         }
         for (auto v : versions) {
             const bool is_slow = (v == mco::HgemmVersion::V0_Naive || v == mco::HgemmVersion::V1_SmemTile) && M >= 4096;
+            MCO_CUDA_CHECK(cudaMemset(dC, 0xFF, static_cast<size_t>(M) * N * sizeof(__half)));
             const auto r = mco::benchmark_kernel(
                 [&]() { mco::launch_hgemm_fp16(dA, dB, dC, M, N, K, v, nullptr); }, is_slow ? 1 : 10, is_slow ? 3 : 30, true);
             MCO_CUDA_CHECK(cudaGetLastError());
@@ -278,6 +283,7 @@ int main(int argc, char** argv) {
         std::vector<__nv_bfloat16> hRef(static_cast<size_t>(M) * N), hOut(static_cast<size_t>(M) * N);
         MCO_CUDA_CHECK(cudaMemcpy(hRef.data(), dRef, hRef.size() * sizeof(__nv_bfloat16), cudaMemcpyDeviceToHost));
         const auto r_cb = mco::benchmark_kernel([&]() { run_cublas_bf16(handle, dA, dB, dRef, M, N, K); }, 10, 30, true);
+        MCO_CUDA_CHECK(cudaMemset(dC, 0xFF, static_cast<size_t>(M) * N * sizeof(__nv_bfloat16)));
         const auto r_v5 = mco::benchmark_kernel([&]() { mco::launch_hgemm_bf16(dA, dB, dC, M, N, K, nullptr); }, 10, 30, true);
         MCO_CUDA_CHECK(cudaGetLastError());
         MCO_CUDA_CHECK(cudaMemcpy(hOut.data(), dC, hOut.size() * sizeof(__nv_bfloat16), cudaMemcpyDeviceToHost));

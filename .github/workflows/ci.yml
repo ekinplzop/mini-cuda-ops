@@ -1,0 +1,31 @@
+name: CUDA Build Check (sm_120)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cmake-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools and CUDA Toolkit 12.8
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build wget
+          wget -q -O /tmp/cuda-keyring_1.1-1_all.deb \
+            https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i /tmp/cuda-keyring_1.1-1_all.deb
+          rm -f /tmp/cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y cuda-toolkit-12-8
+
+      - name: Configure and build (no GPU required)
+        env:
+          CUDA_HOME: /usr/local/cuda-12.8
+          PATH: /usr/local/cuda-12.8/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=120
+          cmake --build build -j"$(nproc)"
