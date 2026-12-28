@@ -1,0 +1,112 @@
+{
+  "results": [
+    {
+      "op": "rms_norm",
+      "shape": "B1_decode",
+      "eager_us": 22.84800074994564,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 6.463999859988689,
+      "speedup": 3.5346536579265364,
+      "cuda_bw_gbs": 3.326732745324909
+    },
+    {
+      "op": "fused_add_rms_norm",
+      "shape": "B1_decode",
+      "eager_us": 28.095999732613564,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 6.463999859988689,
+      "speedup": 4.3465347062465325,
+      "cuda_bw_gbs": 5.544554575541515
+    },
+    {
+      "op": "fused_swiglu",
+      "shape": "B1_decode",
+      "eager_us": 16.704000532627106,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 4.416000097990036,
+      "speedup": 3.7826087323299684,
+      "cuda_bw_gbs": 25.739129863637167
+    },
+    {
+      "op": "fused_rope",
+      "shape": "B1_decode",
+      "eager_us": 105.18400371074677,
+      "triton_us": 8.511999621987343,
+      "cuda_us": 8.511999621987343,
+      "speedup": 12.357143841858969,
+      "cuda_bw_gbs": 1.9248121155549038
+    },
+    {
+      "op": "rms_norm",
+      "shape": "B8_decode",
+      "eager_us": 24.89599958062172,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 6.463999859988689,
+      "speedup": 3.851485167059592,
+      "cuda_bw_gbs": 18.85148555684115
+    },
+    {
+      "op": "fused_add_rms_norm",
+      "shape": "B8_decode",
+      "eager_us": 31.520001590251923,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 6.463999859988689,
+      "speedup": 4.876237975399194,
+      "cuda_bw_gbs": 36.594060198574
+    },
+    {
+      "op": "fused_swiglu",
+      "shape": "B8_decode",
+      "eager_us": 16.704000532627106,
+      "triton_us": 4.416000097990036,
+      "cuda_us": 6.463999859988689,
+      "speedup": 2.584158554213882,
+      "cuda_bw_gbs": 140.673270373739
+    },
+    {
+      "op": "fused_rope",
+      "shape": "B8_decode",
+      "eager_us": 95.29600292444229,
+      "triton_us": 8.511999621987343,
+      "cuda_us": 8.511999621987343,
+      "speedup": 11.19548956255628,
+      "cuda_bw_gbs": 15.39849692443923
+    },
+    {
+      "op": "rms_norm",
+      "shape": "S1024_prefill",
+      "eager_us": 98.62399846315384,
+      "triton_us": 20.800000056624413,
+      "cuda_us": 22.84800074994564,
+      "speedup": 4.316526401697903,
+      "cuda_bw_gbs": 642.8235083122073
+    },
+    {
+      "op": "fused_add_rms_norm",
+      "shape": "S1024_prefill",
+      "eager_us": 119.52000111341476,
+      "triton_us": 39.45599868893623,
+      "cuda_us": 43.327998369932175,
+      "speedup": 2.7584934825042984,
+      "cuda_bw_gbs": 677.7902766073698
+    },
+    {
+      "op": "fused_swiglu",
+      "shape": "S1024_prefill",
+      "eager_us": 963.9040231704712,
+      "triton_us": 152.8960019350052,
+      "cuda_us": 152.8960019350052,
+      "speedup": 6.304311499134024,
+      "cuda_bw_gbs": 761.2490485492043
+    },
+    {
+      "op": "fused_rope",
+      "shape": "S1024_prefill",
+      "eager_us": 170.04799842834473,
+      "triton_us": 43.455999344587326,
+      "cuda_us": 43.327998369932175,
+      "speedup": 3.92466776278202,
+      "cuda_bw_gbs": 387.2141947744046
+    }
+  ]
+}

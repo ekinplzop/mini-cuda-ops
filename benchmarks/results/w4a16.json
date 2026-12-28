@@ -1,0 +1,16 @@
+{
+  "device": "NVIDIA GeForce RTX 5070 Ti",
+  "theoretical_bw_gbs": 896.064,
+  "measured_ro_ceiling_gbs": 792.42,
+  "results": [
+    {"label": "qwen1.5b_qo_m1", "M": 1, "N": 1536, "K": 1536, "w4_ms": 0.006464, "fp16_ms": 0.016704, "speedup_vs_fp16": 2.58416, "bw_gbs": 189.149, "pct_measured_792": 23.8697, "pct_peak_896": 21.1088, "rel_l2": 0.000614647, "max_abs": 0.000976562, "pass": true},
+    {"label": "qwen1.5b_mlp_m1", "M": 1, "N": 8960, "K": 1536, "w4_ms": 0.014624, "fp16_ms": 0.055616, "speedup_vs_fp16": 3.80306, "bw_gbs": 486.687, "pct_measured_792": 61.4178, "pct_peak_896": 54.3139, "rel_l2": 0.000594086, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_kv_m1", "M": 1, "N": 512, "K": 3584, "w4_ms": 0.006464, "fp16_ms": 0.01056, "speedup_vs_fp16": 1.63366, "bw_gbs": 147.644, "pct_measured_792": 18.632, "pct_peak_896": 16.4769, "rel_l2": 0.000635939, "max_abs": 0.00146484, "pass": true},
+    {"label": "qwen7b_qo_m1", "M": 1, "N": 3584, "K": 3584, "w4_ms": 0.020768, "fp16_ms": 0.055616, "speedup_vs_fp16": 2.67797, "bw_gbs": 319.606, "pct_measured_792": 40.3328, "pct_peak_896": 35.6677, "rel_l2": 0.000617121, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_mlp_m1", "M": 1, "N": 18944, "K": 3584, "w4_ms": 0.055616, "fp16_ms": 0.183712, "speedup_vs_fp16": 3.30322, "bw_gbs": 630.278, "pct_measured_792": 79.5384, "pct_peak_896": 70.3386, "rel_l2": 0.000603848, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_qo_m4", "M": 4, "N": 3584, "K": 3584, "w4_ms": 0.035104, "fp16_ms": 0.040256, "speedup_vs_fp16": 1.14676, "bw_gbs": 190.308, "pct_measured_792": 24.0161, "pct_peak_896": 21.2382, "rel_l2": 0.000597127, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_mlp_m4", "M": 4, "N": 18944, "K": 3584, "w4_ms": 0.104768, "fp16_ms": 0.187712, "speedup_vs_fp16": 1.79169, "bw_gbs": 335.873, "pct_measured_792": 42.3857, "pct_peak_896": 37.4831, "rel_l2": 0.000598812, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_qo_m8", "M": 8, "N": 3584, "K": 3584, "w4_ms": 0.053568, "fp16_ms": 0.04128, "speedup_vs_fp16": 0.770609, "bw_gbs": 125.783, "pct_measured_792": 15.8732, "pct_peak_896": 14.0372, "rel_l2": 0.0005946, "max_abs": 0.00195312, "pass": true},
+    {"label": "qwen7b_mlp_m8", "M": 8, "N": 18944, "K": 3584, "w4_ms": 0.196928, "fp16_ms": 0.187712, "speedup_vs_fp16": 0.953201, "bw_gbs": 179.604, "pct_measured_792": 22.6652, "pct_peak_896": 20.0436, "rel_l2": 0.000600783, "max_abs": 0.00195312, "pass": true}
+  ]
+}

@@ -120,3 +120,75 @@ All kernels compute row-major `C[M,N] = A[M,K] @ B[K,N]` with **FP32 accumulatio
 ### 1.6 Reproducibility Note (GPU Clocks)
 
 WSL2 benchmarks run under default dynamic boost clocks (`nvidia-smi` lock-clocks `-lgc` is optional on bare-metal Linux/admin Windows host). Expect minor `±1–3%` cross-session variance due to boost/thermal headroom; always compare against same-run `cuBLAS` / `read_only_float4` baselines.
+
+---
+
+## Phase 2: W4A16 GEMV, CUDA/Triton Fused Ops & Qwen2.5 CUDA Graph End-to-End
+
+All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid `std::exit`, bindings enforce `a.device() == b.device()` + `C10_CUDA_KERNEL_LAUNCH_CHECK()`, and every op includes `@torch.library.register_fake` passing `torch.library.opcheck`.
+
+### 2.1 W4A16 Quantized GEMV (`group_size=128`, Interleaved Magic-Bias Unpack + `__hfma2`)
+
+`ncu` caught that our initial `FP32 fmaf` unpack loop hit `SM 74.53% > DRAM 72.80%` (SIMT compute-bound). Switching the 32-weight `uint4` inner loop to native **`__hfma2`** (`FP16x2` SIMD, single FP32 group scale multiply per 32 weights) shifted the kernel cleanly into the pure Memory-Bound regime:
+
+| Metric (`qwen7b_mlp_m1`, `1×18944×3584`) | Initial (`FP32 fmaf`) | Tuned (`__hfma2`) |
+| :--- | :---: | :---: |
+| `ncu` DRAM Throughput | `72.80%` | **`82.80%`** (`93.6%` of `read_only_float4` `88.5%` ceiling) |
+| `ncu` SM Throughput | `74.53%` | **`45.47%`** |
+| Occupancy (`sm__warps_active`) | `75.34%` | **`88.74%`** |
+| Registers / Thread | `46` | **`38`** |
+| `LongSB` Stall | `35.85%` | **`78.98%`** (pure DRAM wait) |
+| `ncu` Kernel Duration | `59.17 µs` | **`52.54 µs`** (`~666 GB/s` actual hardware DRAM BW) |
+
+**Standalone `bench_w4a16` (`benchmarks/results/w4a16.json`, cold L2, `0xFF` NaN poison)**:
+
+| Case | W4 ms | FP16 ms | Speedup | W4 GB/s (Event) | % Meas `792.42` | % Peak `896.06` | Rel L2 | Pass |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `qwen1.5b_qo_m1` | `0.0065` | `0.0167` | `2.58×` | `189.15` | `23.9%` | `21.1%` | `6.15e-04` | PASS |
+| `qwen1.5b_mlp_m1` | `0.0146` | `0.0556` | **`3.80×`** | `486.69` | `61.4%` | `54.3%` | `5.94e-04` | PASS |
+| `qwen7b_kv_m1` | `0.0065` | `0.0106` | `1.63×` | `147.64` | `18.6%` | `16.5%` | `6.36e-04` | PASS |
+| `qwen7b_qo_m1` | `0.0208` | `0.0556` | `2.68×` | `319.61` | `40.3%` | `35.7%` | `6.17e-04` | PASS |
+| **`qwen7b_mlp_m1`** | **`0.0556`** | **`0.1837`** | **`3.30×`** | **`630.28`** | **`79.5%`** | **`70.3%`** | **`6.04e-04`** | **PASS** |
+| `qwen7b_qo_m4` | `0.0351` | `0.0403` | `1.15×` | `190.31` | `24.0%` | `21.2%` | `5.97e-04` | PASS |
+| `qwen7b_mlp_m4` | `0.1048` | `0.1877` | `1.79×` | `335.87` | `42.4%` | `37.5%` | `5.99e-04` | PASS |
+| `qwen7b_qo_m8` | `0.0536` | `0.0413` | `0.77×` | `125.78` | `15.9%` | `14.0%` | `5.95e-04` | PASS |
+| `qwen7b_mlp_m8` | `0.1969` | `0.1877` | `0.95×` | `179.60` | `22.7%` | `20.0%` | `6.01e-04` | PASS |
+
+*(The `~3 µs` gap between `cudaEvent` `55.6 µs` and `ncu` kernel duration `52.54 µs` accounts for WSL2 host launch overhead; actual on-GPU hardware bandwidth on `qwen7b_mlp_m1` is `~666 GB/s = 84.0%` of the measured `792.42 GB/s` ceiling. For `M >= 8`, Phase 4 can add a Tensor Core W4A16 GEMM path.)*
+
+### 2.2 Fused Ops: CUDA C++ vs Triton vs PyTorch Eager (`benchmarks/results/fused_ops.json`)
+
+| Op | Shape | Eager (µs) | Triton (µs) | CUDA (µs) | CUDA / Eager | CUDA BW (GB/s) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `rms_norm` | `B1_decode` | `22.85` | `4.42` | `6.46` | `3.53×` | `3.3` |
+| `fused_add_rms_norm` | `B1_decode` | `28.10` | `4.42` | `6.46` | `4.35×` | `5.5` |
+| `fused_swiglu` | `B1_decode` | `16.70` | `4.42` | `4.42` | `3.78×` | `25.7` |
+| `fused_rope` | `B1_decode` | `105.18` | `8.51` | `8.51` | **`12.36×`** | `1.9` |
+| `rms_norm` | `B8_decode` | `24.90` | `4.42` | `6.46` | `3.85×` | `18.9` |
+| `fused_add_rms_norm` | `B8_decode` | `31.52` | `4.42` | `6.46` | **`4.88×`** | `36.6` |
+| `fused_swiglu` | `B8_decode` | `16.70` | `4.42` | `6.46` | `2.58×` | `140.7` |
+| `fused_rope` | `B8_decode` | `95.30` | `8.51` | `8.51` | **`11.20×`** | `15.4` |
+| `rms_norm` | `S1024_prefill` | `98.62` | `20.80` | `22.85` | `4.32×` | `642.8` |
+| `fused_add_rms_norm` | `S1024_prefill` | `119.52` | `39.46` | `43.33` | `2.76×` | `677.8` |
+| **`fused_swiglu`** | **`S1024_prefill`** | **`963.90`** | **`152.90`** | **`152.90`** | **`6.30×`** | **`761.2`** |
+| `fused_rope` | `S1024_prefill` | `170.05` | `43.46` | `43.33` | `3.92×` | `387.2` |
+
+### 2.3 End-to-End `Qwen2.5-1.5B-Instruct` & Cross-Project Comparison vs `mini-infer`
+
+Measured via `benchmarks/bench_e2e_qwen.py` (`prompt_len=43`, `max_new_tokens=64`, `ppl_tokens=133`, raw output `benchmarks/results/e2e_qwen1.5b.json`):
+
+| Engine / Mode | Decode (`tok/s`) | 63-Step (ms) | Peak VRAM | Bilingual PPL | Speedup vs CPU | Speedup vs Eager |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Project 1 `mini-infer` (CPU `Q4_0`, i5-13500HX) | `34.07` | `-` | `953.78 MB` (RAM) | `-` | `1.00×` | `-` |
+| `mini-cuda-ops` (`eager_fp16`) | `82.17` | `766.73` | `3.05 GiB` | `33.01` | `2.41×` | `1.00×` |
+| `mini-cuda-ops` (`custom_w4a16_no_graph`) | `133.45` | `472.08` | **`1.25 GiB`** | `39.73` (`+20.35%`) | `3.92×` | `1.62×` |
+| **`mini-cuda-ops` (`custom_w4a16_cudagraph`)** | **`282.05`** | **`223.37`** | **`1.25 GiB`** | `39.73` (`+20.35%`) | **`8.28×`** | **`3.43×`** |
+
+**Key Takeaways**:
+- **CUDA Graph alone delivers a `2.11×` speedup** on the exact same W4A16 + fused operator stack (`133.45 -> 282.05 tok/s`, `3.55 ms/token`), with identical greedy generation output between `no_graph` and `cudagraph`.
+- Peak VRAM drops **`2.44×`** (`3.05 -> 1.25 GiB`), leaving abundant headroom for `Qwen2.5-7B-Instruct (W4A16)`.
+- The `+20.35%` bilingual PPL delta matches expected 4-bit symmetric RTN sensitivity on small `1.5B` models (consistent with `mini-infer`'s `Qwen2.5-1.5B Q4_0` measurements). Note: `lm_head` remains FP16 (`~467 MB` tied to `embed_tokens`).
+
+### 2.4 Phase 2 Verification Gates
+
+- `pytest -v tests/test_phase0_smoke.py tests/test_phase1_hgemm.py tests/test_phase2_quant_fused.py`: **83/83 PASSED** (`4.44s`), including `w4a16` (`M=1,2,4,8`, odd `N=3585`, bias), CUDA & Triton parity for all 4 fused ops, `torch.library.opcheck` on all new ops, and full mini-Transformer decoder `CUDAGraph` capture/replay.

@@ -1,0 +1,60 @@
+=== Profiling w4a16_gemv qwen7b_mlp_m1 (1x18944x3584) ===
+==PROF== Connected to process 12945 (/home/admins/workspace/mini-cuda-ops/build/bench_w4a16)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+
+Case                      W4 ms    FP16 ms   Speedup   W4 GB/s   %Meas792   %Peak896      RelL2  Pass
+single                 139.6413     0.0000     0.00x      0.25      0.0%      0.0%   6.03e-04  PASS
+==PROF== Disconnected from process 12945
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","82.80"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","52544"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","38"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","45.47"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","88.74"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","78.98"
+"0","12945","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(4736, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","6.16"
+=== Profiling w4a16_gemv qwen7b_qo_m1 (1x3584x3584) ===
+==PROF== Connected to process 12991 (/home/admins/workspace/mini-cuda-ops/build/bench_w4a16)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+
+Case                      W4 ms    FP16 ms   Speedup   W4 GB/s   %Meas792   %Peak896      RelL2  Pass
+single                 116.1340     0.0000     0.00x      0.06      0.0%      0.0%   5.96e-04  PASS
+==PROF== Disconnected from process 12991
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","51.21"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","15264"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","38"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","31.27"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","83.66"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","74.39"
+"0","12991","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 1>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(896, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","5.45"
+=== Profiling w4a16_gemv qwen7b_kv_m1 (1x512x3584) ===
+==PROF== Connected to process 13037 (/home/admins/workspace/mini-cuda-ops/build/bench_w4a16)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+
+Case                      W4 ms    FP16 ms   Speedup   W4 GB/s   %Meas792   %Peak896      RelL2  Pass
+single                 127.2785     0.0000     0.00x      0.01      0.0%      0.0%   5.97e-04  PASS
+==PROF== Disconnected from process 13037
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","29.11"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","3904"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","38"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","15.77"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","51.65"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","59.94"
+"0","13037","bench_w4a16","127.0.0.1","void unnamed>::w4a16_gemv_kernel<1, 4>(const __half *, const uint4 *, const __half *, const __half *, __half *, int, int, int)","1","7","(128, 1, 1)","(512, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","6.70"

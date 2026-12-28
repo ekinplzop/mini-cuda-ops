@@ -29,13 +29,15 @@ add_library(mco_core STATIC
     csrc/hgemm/hgemm_v4_cp_async.cu
     csrc/hgemm/hgemm_v5_mma_sync.cu
     csrc/hgemm/hgemm_dispatch.cu
+    csrc/quant/w4a16_pack.cu
+    csrc/quant/w4a16_gemv.cu
+    csrc/fused/rmsnorm.cu
+    csrc/fused/rope.cu
+    csrc/fused/swiglu.cu
 )
 
-target_include_directories(mco_core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
+target_include_directories(mco_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# Keep HGEMM without --use_fast_math so FP32 accumulation meets strict parity gates.
 target_compile_options(mco_core PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>
     $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra>
@@ -50,3 +52,7 @@ target_compile_options(bench_memcpy_bw PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -l
 add_executable(bench_hgemm benchmarks/bench_hgemm.cu)
 target_link_libraries(bench_hgemm PRIVATE mco_core CUDA::cublas)
 target_compile_options(bench_hgemm PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>)
+
+add_executable(bench_w4a16 benchmarks/bench_w4a16.cu)
+target_link_libraries(bench_w4a16 PRIVATE mco_core CUDA::cublas)
+target_compile_options(bench_w4a16 PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --expt-relaxed-constexpr -Xcompiler=-Wall,-Wextra>)
