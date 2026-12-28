@@ -1,0 +1,168 @@
+=== Profiling v0 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11249 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v0] 4096x4096x4096: 958.6235 ms | 0.14 TFLOPS
+==PROF== Disconnected from process 11249
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","0.67"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","55624800"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","0"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","0"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","40"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","97.54"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","99.73"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","0"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","40.11"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","1.06"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.03"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","0.02"
+"0","11249","bench_hgemm","127.0.0.1","unnamed>::hgemm_v0_naive_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(16, 16, 1)","(256, 256, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","5.20"
+=== Profiling v1 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11296 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v1] 4096x4096x4096: 816.8492 ms | 0.17 TFLOPS
+==PROF== Disconnected from process 11296
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","0.42"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","43804608"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","0"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","16741333"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","36"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","84.02"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","66.66"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","5.14"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","7.84"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","3.02"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","59.56"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","1.32"
+"0","11296","bench_hgemm","127.0.0.1","unnamed>::hgemm_v1_smem_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(32, 32, 1)","(128, 128, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","4.51"
+=== Profiling v2 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11343 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v2] 4096x4096x4096: 339.1280 ms | 0.41 TFLOPS
+==PROF== Disconnected from process 11343
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","2.18"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","6613088"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","134660401"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","16777216"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","96"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","78.39"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","32.24"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","2.90"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","6.28"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","25.50"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.74"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","1.72"
+"0","11343","bench_hgemm","127.0.0.1","unnamed>::hgemm_v2_vec4_reg_tile_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","6.12"
+=== Profiling v3 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11390 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v3] 4096x4096x4096: 340.1675 ms | 0.40 TFLOPS
+==PROF== Disconnected from process 11390
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","1.90"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","6818368"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","374341"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","16777216"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","108"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","72.31"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","32.24"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","4.11"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","5.84"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","26.49"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.48"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","1.35"
+"0","11390","bench_hgemm","127.0.0.1","unnamed>::hgemm_v3_swizzle_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","5.56"
+=== Profiling v4 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11437 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v4] 4096x4096x4096: 347.7557 ms | 0.40 TFLOPS
+==PROF== Disconnected from process 11437
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","1.96"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","6626048"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","0"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","0"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","168"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","69.56"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","16.67"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","2.53"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","0.43"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","8.41"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.78"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","1.75"
+"0","11437","bench_hgemm","127.0.0.1","unnamed>::hgemm_v4_cp_async_kernel(const __half *, const __half *, __half *, int, int, int)","1","7","(256, 1, 1)","(32, 32, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","9.47"
+=== Profiling v5 (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11484 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [v5] 4096x4096x4096: 281.3628 ms | 0.49 TFLOPS
+==PROF== Disconnected from process 11484
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","11.21"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","1875872"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","385280"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","0"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","138"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","44.59"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","16.64"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","0.33"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","0.41"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","60.66"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.05"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","0.58"
+"0","11484","bench_hgemm","127.0.0.1","void unnamed>::hgemm_v5_mma_sync_kernel<__half, 128, 128, 32, 2, 4, 3>(const T1 *, const T1 *, T1 *, int, int, int)","1","7","(256, 1, 1)","(1024, 1, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","23.07"
+=== Profiling cublas (4096x4096x4096 FP16) ===
+==PROF== Connected to process 11531 (/home/admins/workspace/mini-cuda-ops/build/bench_hgemm)
+GPU              : NVIDIA GeForce RTX 5070 Ti (sm_120)
+SM Count         : 70
+VRAM             : 15.92 GiB
+L2 Cache         : 48.00 MiB
+Memory Bus       : 256-bit @ 14001 MHz (DDR/GDDR)
+Theoretical BW   : 896.06 GB/s
+Single [cublas] 4096x4096x4096: 313.7688 ms | 0.44 TFLOPS
+==PROF== Disconnected from process 11531
+"ID","Process ID","Process Name","Host Name","Kernel Name","Context","Stream","Block Size","Grid Size","Device","CC","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","gpu__dram_throughput.avg.pct_of_peak_sustained_elapsed","%","9.88"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","gpu__time_duration.sum","ns","1725536"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum","","95747"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum","","84580"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","launch__registers_per_thread","register/thread","96"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","sm__throughput.avg.pct_of_peak_sustained_elapsed","%","48.60"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","sm__warps_active.avg.pct_of_peak_sustained_active","%","16.55"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_barrier_per_warp_active.pct","%","6.76"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct","%","0.50"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active.pct","%","63.73"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct","%","0.31"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct","%","0.30"
+"0","11531","bench_hgemm","127.0.0.1","void Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nn_align8>(Params)","1","7","(128, 1, 1)","(512, 8, 1)","0","12.0","Command line profiler metrics","smsp__warp_issue_stalled_wait_per_warp_active.pct","%","17.74"

@@ -22,23 +22,31 @@ find_package(CUDAToolkit REQUIRED)
 
 add_library(mco_core STATIC
     csrc/common/smoke_add.cu
+    csrc/hgemm/hgemm_v0_naive.cu
+    csrc/hgemm/hgemm_v1_smem_tile.cu
+    csrc/hgemm/hgemm_v2_vec4_reg_tile.cu
+    csrc/hgemm/hgemm_v3_swizzle.cu
+    csrc/hgemm/hgemm_v4_cp_async.cu
+    csrc/hgemm/hgemm_v5_mma_sync.cu
+    csrc/hgemm/hgemm_dispatch.cu
 )
 
 target_include_directories(mco_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+# Keep HGEMM without --use_fast_math so FP32 accumulation meets strict parity gates.
 target_compile_options(mco_core PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo --use_fast_math -Xcompiler=-Wall,-Wextra>
+    $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>
     $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra>
 )
 
 target_link_libraries(mco_core PUBLIC CUDA::cudart)
 
-add_executable(bench_memcpy_bw
-    benchmarks/bench_memcpy_bw.cu
-)
+add_executable(bench_memcpy_bw benchmarks/bench_memcpy_bw.cu)
 target_link_libraries(bench_memcpy_bw PRIVATE mco_core)
-target_compile_options(bench_memcpy_bw PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>
-)
+target_compile_options(bench_memcpy_bw PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>)
+
+add_executable(bench_hgemm benchmarks/bench_hgemm.cu)
+target_link_libraries(bench_hgemm PRIVATE mco_core CUDA::cublas)
+target_compile_options(bench_hgemm PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O3 -lineinfo -Xcompiler=-Wall,-Wextra>)

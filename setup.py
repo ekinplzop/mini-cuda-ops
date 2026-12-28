@@ -5,14 +5,7 @@ from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 
 ROOT = Path(__file__).parent.resolve()
 
-nvcc_flags = [
-    "-O3",
-    "-std=c++17",
-    "-lineinfo",
-    "--expt-relaxed-constexpr",
-]
-
-# Honor TORCH_CUDA_ARCH_LIST when provided by the caller; otherwise default to sm_120.
+nvcc_flags = ["-O3", "-std=c++17", "-lineinfo", "--expt-relaxed-constexpr"]
 if "TORCH_CUDA_ARCH_LIST" not in os.environ:
     nvcc_flags.append("-gencode=arch=compute_120,code=sm_120")
 
@@ -26,13 +19,17 @@ setup(
             name="mini_cuda_ops._C",
             sources=[
                 "csrc/common/smoke_add.cu",
+                "csrc/hgemm/hgemm_v0_naive.cu",
+                "csrc/hgemm/hgemm_v1_smem_tile.cu",
+                "csrc/hgemm/hgemm_v2_vec4_reg_tile.cu",
+                "csrc/hgemm/hgemm_v3_swizzle.cu",
+                "csrc/hgemm/hgemm_v4_cp_async.cu",
+                "csrc/hgemm/hgemm_v5_mma_sync.cu",
+                "csrc/hgemm/hgemm_dispatch.cu",
                 "csrc/bindings/torch_ops.cpp",
             ],
             include_dirs=[str(ROOT / "include")],
-            extra_compile_args={
-                "cxx": ["-O3", "-std=c++17", "-Wall"],
-                "nvcc": nvcc_flags,
-            },
+            extra_compile_args={"cxx": ["-O3", "-std=c++17", "-Wall"], "nvcc": nvcc_flags},
         )
     ],
     cmdclass={"build_ext": BuildExtension},
