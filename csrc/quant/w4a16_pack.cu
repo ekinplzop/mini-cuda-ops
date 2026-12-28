@@ -47,21 +47,27 @@ __global__ void w4a16_pack_kernel(const __half* __restrict__ weight,
 
     float vals[4];
     float local_max = 0.0f;
+    float local_min = 0.0f;
     #pragma unroll
     for (int i = 0; i < 4; ++i) {
         vals[i] = __half2float(w_row[lane * 4 + i]);
-        local_max = fmaxf(local_max, fabsf(vals[i]));
+        local_max = fmaxf(local_max, vals[i]);
+        local_min = fminf(local_min, vals[i]);
     }
 
     #pragma unroll
     for (int offset = 16; offset > 0; offset >>= 1) {
         local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffff, local_max, offset));
+        local_min = fminf(local_min, __shfl_xor_sync(0xffffffff, local_min, offset));
     }
-    const float scale = fmaxf(local_max / 7.0f, 1.0e-8f);
-    const float inv_scale = 1.0f / scale;
+    // Asymmetric range-preserving scale for [-8, +7] grid (matches mini-infer Q4_0).
+    // Floor at 1e-7f so __float2half_rn stays strictly positive (above FP16 min subnormal 5.96e-8).
+    const float raw_scale = fmaxf(local_max / 7.0f, -local_min / 8.0f);
+    const __half scale_h = __float2half_rn(fmaxf(raw_scale, 1.0e-7f));
+    const float inv_scale = 1.0f / __half2float(scale_h);
 
     if (lane == 0) {
-        scales[static_cast<size_t>(n) * num_groups + g] = __float2half_rn(scale);
+        scales[static_cast<size_t>(n) * num_groups + g] = scale_h;
     }
 
     // Two adjacent lanes (even/odd) jointly hold 8 consecutive weights for 1 uint32_t word.

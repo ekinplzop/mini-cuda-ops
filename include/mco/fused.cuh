@@ -24,18 +24,23 @@ void launch_fused_add_rms_norm(const __half* x,
                                float eps,
                                cudaStream_t stream);
 
-// In-place NeoX half-split RoPE for q[num_tokens, num_q_heads, head_dim]
-// and k[num_tokens, num_kv_heads, head_dim]. cos/sin are FP32 [max_seq, head_dim/2].
-void launch_fused_rope(__half* q,
-                       __half* k,
+// Out-of-place (q_out != q_in) or in-place (q_out == q_in) NeoX half-split RoPE
+// for q[num_tokens, num_q_heads, head_dim] and k[num_tokens, num_kv_heads, head_dim].
+// cos/sin are FP32 [max_seq, head_dim/2]. Out-of-bounds positions (< 0 or >= max_seq) are skipped.
+void launch_fused_rope(const __half* q_in,
+                       const __half* k_in,
+                       __half* q_out,
+                       __half* k_out,
                        const float* cos_cache,
                        const float* sin_cache,
                        const int32_t* positions,
-                       int num_tokens, int num_q_heads, int num_kv_heads, int head_dim,
+                       int num_tokens, int num_q_heads, int num_kv_heads,
+                       int head_dim, int max_seq,
                        cudaStream_t stream);
 
 // CUDA-Graph-safe decode helper: writes k_new,v_new [1, H_kv, D] into k_cache,v_cache [1, H_kv, max_seq, D]
 // at index pos_gpu[0], and clears attn_mask[pos_gpu[0]] = 0.0h (attn_mask may be nullptr).
+// Out-of-bounds pos_gpu[0] (< 0 or >= max_seq) is skipped.
 void launch_kv_cache_update(const __half* k_new,
                             const __half* v_new,
                             __half* k_cache,

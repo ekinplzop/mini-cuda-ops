@@ -9,7 +9,8 @@ namespace mco {
 constexpr int kW4A16GroupSize = 128;
 
 // Packs FP16 weight [N, K] (K % 128 == 0) into interleaved INT4 uint32 [N, K / 8]
-// and FP16 scales [N, K / 128]. Symmetric shifted: scale = max(|w|) / 7, q = clamp(round(w/scale)+8, 0, 15).
+// and FP16 scales [N, K / 128]. Asymmetric range-preserving scale for [-8, +7] grid
+// (matches mini-infer Q4_0): scale = max(w_max / 7, -w_min / 8), q = clamp(round(w/scale)+8, 0, 15).
 void launch_w4a16_pack(const __half* weight,
                        uint32_t* qweight,
                        __half* scales,

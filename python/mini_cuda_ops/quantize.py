@@ -11,7 +11,7 @@ class W4A16Linear(nn.Module):
     """Stores group-wise INT4 weights (g=128) packed for w4a16_gemv.
 
     For M in [1..8] (decode), runs our fused W4A16 GEMV kernel directly.
-    For M > 8 (prefill), dequantizes on the fly into FP16 and calls cuBLAS/HGEMM.
+    For M > 8 (prefill), dequantizes on the fly into FP16 and calls HGEMM/cuBLAS.
     """
 
     def __init__(
@@ -24,11 +24,12 @@ class W4A16Linear(nn.Module):
         assert weight_fp16.dtype == torch.float16 and weight_fp16.dim() == 2
         self.out_features, self.in_features = weight_fp16.shape
         assert self.in_features % 128 == 0, f"K={self.in_features} must be multiple of 128"
-        qw, scales = mini_cuda_ops.w4a16_pack(weight_fp16.contiguous().cuda())
+        target_device = weight_fp16.device if weight_fp16.is_cuda else torch.device("cuda")
+        qw, scales = mini_cuda_ops.w4a16_pack(weight_fp16.contiguous().to(device=target_device))
         self.register_buffer("qweight", qw)
         self.register_buffer("scales", scales)
         if bias_fp16 is not None:
-            self.register_buffer("bias", bias_fp16.contiguous().to(device="cuda", dtype=torch.float16))
+            self.register_buffer("bias", bias_fp16.contiguous().to(device=target_device, dtype=torch.float16))
         else:
             self.bias = None
         self.use_custom_hgemm = use_custom_hgemm
@@ -37,6 +38,8 @@ class W4A16Linear(nn.Module):
         orig_shape = x.shape
         k = orig_shape[-1]
         m = x.numel() // k
+        if m == 0:
+            return x.new_empty((*orig_shape[:-1], self.out_features))
         x2d = x.contiguous().view(m, k)
         if 1 <= m <= 8:
             y = mini_cuda_ops.w4a16_gemv(x2d, self.qweight, self.scales, self.bias)
