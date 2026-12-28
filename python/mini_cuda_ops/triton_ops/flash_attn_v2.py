@@ -1,4 +1,4 @@
-"""Triton FlashAttention-2 forward kernel (GQA + Causal + Online Softmax)."""
+"""Triton FlashAttention-2 forward kernel (GQA + Causal + Online Softmax + Graph-safe)."""
 
 import math
 from typing import Optional
@@ -8,23 +8,14 @@ import triton
 import triton.language as tl
 
 
-@triton.autotune(
-    configs=[
-        triton.Config({"BLOCK_M": 64, "BLOCK_N": 64}, num_warps=4, num_stages=2),
-        triton.Config({"BLOCK_M": 128, "BLOCK_N": 64}, num_warps=4, num_stages=2),
-        triton.Config({"BLOCK_M": 128, "BLOCK_N": 64}, num_warps=8, num_stages=3),
-        triton.Config({"BLOCK_M": 64, "BLOCK_N": 32}, num_warps=4, num_stages=3),
-    ],
-    key=["S_q", "S_k", "HEAD_DIM", "IS_CAUSAL"],
-)
 @triton.jit
-def _flash_attn_v2_fwd_kernel(
+def _flash_attn_v2_fwd_kernel_impl(
     Q, K, V, O,
     stride_qb, stride_qh, stride_qm, stride_qk,
     stride_kb, stride_kh, stride_kn, stride_kk,
     stride_vb, stride_vh, stride_vn, stride_vk,
     stride_ob, stride_oh, stride_om, stride_ok,
-    H_q, H_kv, S_q, S_k,
+    B, H_q, H_kv, S_q, S_k,
     scale_log2,
     HEAD_DIM: tl.constexpr,
     BLOCK_M: tl.constexpr,
@@ -85,6 +76,17 @@ def _flash_attn_v2_fwd_kernel(
     tl.store(o_ptrs, out, mask=q_mask[:, None])
 
 
+_flash_attn_v2_fwd_kernel = triton.autotune(
+    configs=[
+        triton.Config({"BLOCK_M": 64, "BLOCK_N": 64}, num_warps=4, num_stages=2),
+        triton.Config({"BLOCK_M": 128, "BLOCK_N": 64}, num_warps=4, num_stages=2),
+        triton.Config({"BLOCK_M": 128, "BLOCK_N": 64}, num_warps=8, num_stages=3),
+        triton.Config({"BLOCK_M": 64, "BLOCK_N": 32}, num_warps=4, num_stages=3),
+    ],
+    key=["B", "H_q", "S_q", "S_k", "HEAD_DIM", "IS_CAUSAL"],
+)(_flash_attn_v2_fwd_kernel_impl)
+
+
 def triton_flash_attn_v2(
     q: torch.Tensor,
     k: torch.Tensor,
@@ -94,6 +96,8 @@ def triton_flash_attn_v2(
 ) -> torch.Tensor:
     if not (q.is_cuda and k.is_cuda and v.is_cuda):
         raise ValueError("triton_flash_attn_v2: CUDA tensors required")
+    if not (q.device == k.device == v.device):
+        raise ValueError(f"triton_flash_attn_v2: device mismatch ({q.device}, {k.device}, {v.device})")
     if q.dtype != torch.float16 or k.dtype != torch.float16 or v.dtype != torch.float16:
         raise ValueError("triton_flash_attn_v2: float16 required")
     if not (q.is_contiguous() and k.is_contiguous() and v.is_contiguous()):
@@ -111,16 +115,34 @@ def triton_flash_attn_v2(
 
     scale = (1.0 / math.sqrt(D)) if sm_scale is None else float(sm_scale)
     scale_log2 = scale * 1.44269504088896340736
-    grid = lambda meta: (triton.cdiv(S_q, meta["BLOCK_M"]), B * H_q)
-    _flash_attn_v2_fwd_kernel[grid](
-        q, k, v, out,
-        q.stride(0), q.stride(1), q.stride(2), q.stride(3),
-        k.stride(0), k.stride(1), k.stride(2), k.stride(3),
-        v.stride(0), v.stride(1), v.stride(2), v.stride(3),
-        out.stride(0), out.stride(1), out.stride(2), out.stride(3),
-        H_q, H_kv, S_q, S_k,
-        scale_log2,
-        HEAD_DIM=D,
-        IS_CAUSAL=is_causal,
-    )
+    with torch.cuda.device(q.device):
+        if torch.cuda.is_current_stream_capturing():
+            _flash_attn_v2_fwd_kernel_impl[(triton.cdiv(S_q, 64), B * H_q)](
+                q, k, v, out,
+                q.stride(0), q.stride(1), q.stride(2), q.stride(3),
+                k.stride(0), k.stride(1), k.stride(2), k.stride(3),
+                v.stride(0), v.stride(1), v.stride(2), v.stride(3),
+                out.stride(0), out.stride(1), out.stride(2), out.stride(3),
+                B, H_q, H_kv, S_q, S_k,
+                scale_log2,
+                HEAD_DIM=D,
+                BLOCK_M=64,
+                BLOCK_N=64,
+                num_warps=4,
+                num_stages=2,
+                IS_CAUSAL=is_causal,
+            )
+        else:
+            grid = lambda meta: (triton.cdiv(S_q, meta["BLOCK_M"]), B * H_q)
+            _flash_attn_v2_fwd_kernel[grid](
+                q, k, v, out,
+                q.stride(0), q.stride(1), q.stride(2), q.stride(3),
+                k.stride(0), k.stride(1), k.stride(2), k.stride(3),
+                v.stride(0), v.stride(1), v.stride(2), v.stride(3),
+                out.stride(0), out.stride(1), out.stride(2), out.stride(3),
+                B, H_q, H_kv, S_q, S_k,
+                scale_log2,
+                HEAD_DIM=D,
+                IS_CAUSAL=is_causal,
+            )
     return out

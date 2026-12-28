@@ -4,27 +4,30 @@
   "ppl_tokens": 133,
   "modes": {
     "custom_w4a16_no_graph": {
-      "tok_s": 123.77421714629148,
-      "decode_ms": 508.9913024902344,
+      "tok_s": 121.7512068761538,
+      "decode_ms": 517.4486694335938,
       "peak_vram_gib": 6.5587992668151855,
+      "gen_peak_vram_gib": 4.729241371154785,
       "bilingual_ppl": 26.213522560546103,
       "ppl_diff_pct": 0.0,
       "greedy_prefix_match": 64,
       "sample_output": "LLM Decode（大型语言模型解码）通常是内存受限的，因为解码过程需要频繁地从内存中读取和写入数据，尤其是在生成长文本时，内存带宽成为瓶颈。此外，解码过程中需要大量的中间结果存储，如缓存和状态信息，进一步增加了"
     },
     "custom_w4a16_cudagraph": {
-      "tok_s": 139.93793442849648,
-      "decode_ms": 450.1995849609375,
+      "tok_s": 139.07167656436133,
+      "decode_ms": 453.0038146972656,
       "peak_vram_gib": 6.5587992668151855,
+      "gen_peak_vram_gib": 4.729525566101074,
       "bilingual_ppl": 26.213522560546103,
       "ppl_diff_pct": 0.0,
       "greedy_prefix_match": 64,
       "sample_output": "LLM Decode（大型语言模型解码）通常是内存受限的，因为解码过程需要频繁地从内存中读取和写入数据，尤其是在生成长文本时，内存带宽成为瓶颈。此外，解码过程中需要大量的中间结果存储，如缓存和状态信息，进一步增加了"
     },
     "custom_w4a16_paged_cudagraph": {
-      "tok_s": 175.62106526520355,
-      "decode_ms": 358.7268981933594,
+      "tok_s": 174.52391056975176,
+      "decode_ms": 360.9820556640625,
       "peak_vram_gib": 6.559051036834717,
+      "gen_peak_vram_gib": 4.729607582092285,
       "bilingual_ppl": 26.21568507735848,
       "ppl_diff_pct": 0.008249623099609752,
       "greedy_prefix_match": 64,

@@ -313,6 +313,10 @@ at::Tensor flash_attn_v2_cuda(const at::Tensor& q, const at::Tensor& k, const at
     TORCH_CHECK(k.size(0) == B && k.size(3) == D && v.sizes() == k.sizes(), "flash_attn_v2: Q/K/V shape mismatch");
     TORCH_CHECK(H_kv > 0 && H_q > 0 && (H_q % H_kv) == 0, "flash_attn_v2: H_q must be multiple of H_kv");
     TORCH_CHECK(D == 64 || D == 128, "flash_attn_v2: D must be 64 or 128");
+    TORCH_CHECK(B <= std::numeric_limits<int>::max() && H_q <= std::numeric_limits<int>::max() &&
+                H_kv <= std::numeric_limits<int>::max() && S_q <= std::numeric_limits<int>::max() &&
+                S_k <= std::numeric_limits<int>::max() && D <= std::numeric_limits<int>::max(),
+                "flash_attn_v2: dimension exceeds INT32_MAX");
     TORCH_CHECK((reinterpret_cast<uintptr_t>(q.data_ptr<at::Half>()) & 0xF) == 0 &&
                 (reinterpret_cast<uintptr_t>(k.data_ptr<at::Half>()) & 0xF) == 0 &&
                 (reinterpret_cast<uintptr_t>(v.data_ptr<at::Half>()) & 0xF) == 0,
@@ -363,6 +367,10 @@ void paged_kv_cache_update_cuda(const at::Tensor& k_new, const at::Tensor& v_new
     TORCH_CHECK(k_cache.size(1) == H_kv && k_cache.size(3) == D && block_table.size(0) == B &&
                 pos_gpu.numel() == B && block_size > 0,
                 "paged_kv_cache_update: shape mismatch");
+    TORCH_CHECK(B <= std::numeric_limits<int>::max() && H_kv <= std::numeric_limits<int>::max() &&
+                num_blocks <= std::numeric_limits<int>::max() && max_blocks_per_seq <= std::numeric_limits<int>::max() &&
+                block_size <= std::numeric_limits<int>::max() && D <= std::numeric_limits<int>::max(),
+                "paged_kv_cache_update: dimension exceeds INT32_MAX");
     c10::cuda::CUDAGuard guard(k_new.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(k_new.get_device()).stream();
     mco::launch_paged_kv_cache_update(
@@ -407,18 +415,41 @@ at::Tensor paged_decode_attn_cuda(const at::Tensor& q,
     TORCH_CHECK(H_kv > 0 && H_q > 0 && (H_q % H_kv) == 0, "paged_decode_attn: H_q % H_kv != 0");
     TORCH_CHECK(block_table.size(0) == B && context_lens.numel() == B && block_size > 0,
                 "paged_decode_attn: batch/context_lens mismatch");
+    TORCH_CHECK(B <= std::numeric_limits<int>::max() && H_q <= std::numeric_limits<int>::max() &&
+                H_kv <= std::numeric_limits<int>::max() && num_blocks <= std::numeric_limits<int>::max() &&
+                max_blocks_per_seq <= std::numeric_limits<int>::max() &&
+                block_size <= std::numeric_limits<int>::max() && D <= std::numeric_limits<int>::max(),
+                "paged_decode_attn: dimension exceeds INT32_MAX");
+    const int64_t max_ctx_cap64 = max_blocks_per_seq * block_size;
+    TORCH_CHECK(max_ctx_cap64 <= std::numeric_limits<int>::max(),
+                "paged_decode_attn: max_blocks_per_seq * block_size overflows int32");
 
     auto out = at::empty_like(q);
     if (B == 0) return out;
-    const int max_ctx_cap = static_cast<int>(max_blocks_per_seq * block_size);
+    const uintptr_t align_mask = (D == 128) ? 0x7u : 0x3u;
+    TORCH_CHECK((reinterpret_cast<uintptr_t>(k_cache.data_ptr<at::Half>()) & align_mask) == 0 &&
+                (reinterpret_cast<uintptr_t>(v_cache.data_ptr<at::Half>()) & align_mask) == 0,
+                "paged_decode_attn: K/V cache pointers must be aligned for vectorized loads");
+    at::Tensor q_aligned = ((reinterpret_cast<uintptr_t>(q.data_ptr<at::Half>()) & align_mask) == 0)
+        ? q
+        : q.clone(at::MemoryFormat::Contiguous);
+
+    const int max_ctx_cap = static_cast<int>(max_ctx_cap64);
     const int splits = (num_splits > 0)
         ? static_cast<int>(num_splits)
         : mco::choose_paged_decode_splits(static_cast<int>(B), static_cast<int>(H_kv), max_ctx_cap);
     TORCH_CHECK(splits >= 1 && splits <= 128, "paged_decode_attn: num_splits must be in [1, 128]");
 
-    auto f32_opts = q.options().dtype(at::kFloat);
-    auto partial_out = at::empty({B, H_q, splits, D}, f32_opts);
-    auto partial_lse = at::empty({B, H_q, splits}, f32_opts);
+    float* partial_out_ptr = nullptr;
+    float* partial_lse_ptr = nullptr;
+    at::Tensor partial_out, partial_lse;
+    if (splits > 1) {
+        auto f32_opts = q.options().dtype(at::kFloat);
+        partial_out = at::empty({B, H_q, splits, D}, f32_opts);
+        partial_lse = at::empty({B, H_q, splits}, f32_opts);
+        partial_out_ptr = partial_out.data_ptr<float>();
+        partial_lse_ptr = partial_lse.data_ptr<float>();
+    }
     const float scale = sm_scale.has_value()
         ? static_cast<float>(sm_scale.value())
         : (1.0f / std::sqrt(static_cast<float>(D)));
@@ -426,12 +457,12 @@ at::Tensor paged_decode_attn_cuda(const at::Tensor& q,
     c10::cuda::CUDAGuard guard(q.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(q.get_device()).stream();
     mco::launch_paged_decode_attn(
-        reinterpret_cast<const __half*>(q.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(q_aligned.data_ptr<at::Half>()),
         reinterpret_cast<const __half*>(k_cache.data_ptr<at::Half>()),
         reinterpret_cast<const __half*>(v_cache.data_ptr<at::Half>()),
         block_table.data_ptr<int32_t>(), context_lens.data_ptr<int32_t>(),
         reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
-        partial_out.data_ptr<float>(), partial_lse.data_ptr<float>(),
+        partial_out_ptr, partial_lse_ptr,
         static_cast<int>(B), static_cast<int>(H_q), static_cast<int>(H_kv),
         static_cast<int>(num_blocks), static_cast<int>(max_blocks_per_seq),
         static_cast<int>(block_size), static_cast<int>(D),

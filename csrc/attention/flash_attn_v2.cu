@@ -131,13 +131,18 @@ flash_attn_v2_kernel(const __half* __restrict__ Q,
     const int max_k = is_causal ? min(S_k, q_start + kBr + causal_offset) : S_k;
     const int num_kv_blocks = (max_k > 0) ? static_cast<int>(ceil_div(max_k, kBc)) : 0;
 
+    // Zero-extra-SMEM 2-stage overlap prologue: wait Q + K_0, then launch V_0 async
+    // so V_0 overlaps with S_0 = Q @ K_0^T + Online Softmax.
     if (num_kv_blocks > 0) {
         load_tile_async<HEAD_DIM, kDPad>(k_smem, k_base, 0, S_k, kBc);
-        load_tile_async<HEAD_DIM, kDPad>(v_smem, v_base, 0, S_k, kBc);
         cp_async_commit();
     }
     cp_async_wait_group<0>();
     __syncthreads();
+    if (num_kv_blocks > 0) {
+        load_tile_async<HEAD_DIM, kDPad>(v_smem, v_base, 0, S_k, kBc);
+        cp_async_commit();
+    }
 
     float o_acc[kDTiles][4];
     #pragma unroll
@@ -271,7 +276,15 @@ flash_attn_v2_kernel(const __half* __restrict__ Q,
         m_i[0] = m_new0;
         m_i[1] = m_new1;
 
-        // 3) O += P @ V
+        // Wait for V_j while guaranteeing all warps finished reading K_j before overwriting k_smem.
+        cp_async_wait_group<0>();
+        __syncthreads();
+        if (kv_blk + 1 < num_kv_blocks) {
+            load_tile_async<HEAD_DIM, kDPad>(k_smem, k_base, (kv_blk + 1) * kBc, S_k, kBc);
+            cp_async_commit();
+        }
+
+        // 3) O += P @ V (overlapped with async fetch of K_{j+1})
         #pragma unroll
         for (int np = 0; np < kNTiles / 2; ++np) {
             const int v_row = np * 16 + a_row_off;
@@ -284,15 +297,12 @@ flash_attn_v2_kernel(const __half* __restrict__ Q,
             }
         }
 
-        // Load next K/V tile after all warps finish consuming current SMEM
+        // Wait for K_{j+1} while guaranteeing all warps finished reading V_j before overwriting v_smem.
         if (kv_blk + 1 < num_kv_blocks) {
-            __syncthreads();
-            const int next_start = (kv_blk + 1) * kBc;
-            load_tile_async<HEAD_DIM, kDPad>(k_smem, k_base, next_start, S_k, kBc);
-            load_tile_async<HEAD_DIM, kDPad>(v_smem, v_base, next_start, S_k, kBc);
-            cp_async_commit();
             cp_async_wait_group<0>();
             __syncthreads();
+            load_tile_async<HEAD_DIM, kDPad>(v_smem, v_base, (kv_blk + 1) * kBc, S_k, kBc);
+            cp_async_commit();
         }
     }
 

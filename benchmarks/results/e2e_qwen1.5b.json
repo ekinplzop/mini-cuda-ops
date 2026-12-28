@@ -4,36 +4,40 @@
   "ppl_tokens": 133,
   "modes": {
     "eager_fp16": {
-      "tok_s": 82.5188049118656,
-      "decode_ms": 763.4623413085938,
+      "tok_s": 82.75296772945967,
+      "decode_ms": 761.302001953125,
       "peak_vram_gib": 3.0485033988952637,
+      "gen_peak_vram_gib": 2.906069278717041,
       "bilingual_ppl": 33.009138541300814,
       "ppl_diff_pct": 0.0,
       "greedy_prefix_match": 64,
       "sample_output": "LLM Decode 是 Memory-Bound 的原因在于，它需要在有限的内存中处理大量的信息。在训练过程中，模型会学习大量的上下文和信息，但在实际应用中，这些信息需要被快速检索和处理。因此，模型需要在有限的内存中快速访问和处理这些信息"
     },
     "custom_w4a16_no_graph": {
-      "tok_s": 229.6827029693651,
-      "decode_ms": 274.29144287109375,
+      "tok_s": 153.80585265457964,
+      "decode_ms": 409.6072998046875,
       "peak_vram_gib": 1.2472567558288574,
+      "gen_peak_vram_gib": 1.1537284851074219,
       "bilingual_ppl": 36.026739166986715,
       "ppl_diff_pct": 9.141712746942183,
       "greedy_prefix_match": 0,
       "sample_output": "1. LLM Decode 需要处理大量复杂的语言模型输出，这些输出通常包含大量的信息和细节，需要大量的内存来存储和检索。\n2. 语言模型的输出通常非常长，需要大量的内存来存储和处理这些输出。\n3. 语言模型的输出通常需要进行"
     },
     "custom_w4a16_cudagraph": {
-      "tok_s": 303.1497479435101,
-      "decode_ms": 207.81808471679688,
+      "tok_s": 306.04706332861673,
+      "decode_ms": 205.85069274902344,
       "peak_vram_gib": 1.2472567558288574,
+      "gen_peak_vram_gib": 1.169881820678711,
       "bilingual_ppl": 36.026739166986715,
       "ppl_diff_pct": 9.141712746942183,
       "greedy_prefix_match": 0,
       "sample_output": "1. LLM Decode 需要处理大量复杂的语言模型输出，这些输出通常包含大量的信息和细节，需要大量的内存来存储和检索。\n2. 语言模型的输出通常非常长，需要大量的内存来存储和处理这些输出。\n3. 语言模型的输出通常需要进行"
     },
     "custom_w4a16_paged_cudagraph": {
-      "tok_s": 443.19763431446273,
-      "decode_ms": 142.14877319335938,
+      "tok_s": 452.02422215222697,
+      "decode_ms": 139.37306213378906,
       "peak_vram_gib": 1.2631258964538574,
+      "gen_peak_vram_gib": 1.1778573989868164,
       "bilingual_ppl": 35.958320579715085,
       "ppl_diff_pct": 8.93444109340895,
       "greedy_prefix_match": 0,

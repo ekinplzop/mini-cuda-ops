@@ -62,8 +62,8 @@ __device__ __forceinline__ void load_vec_h2<64>(const __half* ptr, __half2 (&out
     out[0] = *reinterpret_cast<const __half2*>(&raw);
 }
 
-// Compile-time G_STATIC + __half2 q_reg + __hfma2/FP32 dot + 8 warps/CTA
-// Keeps 100% register residency and hides GDDR7 latency with high occupancy.
+// Compile-time G_STATIC + pre-scaled FP32 Q dot products (zero FP16 overflow on QK-bias outliers)
+// + 8 warps/CTA + direct __half write fast path when num_splits == 1.
 template <int HEAD_DIM, int G_STATIC>
 __global__ void __launch_bounds__(kThreads)
 paged_decode_splitkv_kernel(const __half* __restrict__ Q,
@@ -71,6 +71,7 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
                             const __half* __restrict__ V_cache,
                             const int32_t* __restrict__ block_table,
                             const int32_t* __restrict__ context_lens,
+                            __half* __restrict__ final_out,
                             float* __restrict__ partial_out,
                             float* __restrict__ partial_lse,
                             int H_q, int H_kv,
@@ -101,7 +102,21 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
     const int t_end = min(ctx_len, t_start + tokens_per_split);
 
     if (ctx_len <= 0 || t_start >= t_end) {
-        if (lane == 0 && warp_id == 0) {
+        if (num_splits == 1) {
+            if (warp_id == 0) {
+                #pragma unroll
+                for (int g = 0; g < G_STATIC; ++g) {
+                    const int h_q = h_q_base + g;
+                    if (h_q < (h_kv + 1) * g_total) {
+                        const size_t h_out_off = (static_cast<size_t>(b) * H_q + h_q) * HEAD_DIM;
+                        #pragma unroll
+                        for (int e = 0; e < E; ++e) {
+                            final_out[h_out_off + lane * E + e] = __float2half_rn(0.0f);
+                        }
+                    }
+                }
+            }
+        } else if (lane == 0 && warp_id == 0) {
             #pragma unroll
             for (int g = 0; g < G_STATIC; ++g) {
                 const int h_q = h_q_base + g;
@@ -115,7 +130,7 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
     }
 
     const float scale_log2 = sm_scale * kLog2E;
-    __half2 q_h2[G_STATIC][H2];
+    float q_f[G_STATIC][E];
     float acc[G_STATIC][E];
     float m_w[G_STATIC];
     float l_w[G_STATIC];
@@ -124,7 +139,14 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
     for (int g = 0; g < G_STATIC; ++g) {
         const int h_q = min(h_q_base + g, H_q - 1);
         const size_t q_off = (static_cast<size_t>(b) * H_q + h_q) * HEAD_DIM + lane * E;
-        load_vec_h2<HEAD_DIM>(Q + q_off, q_h2[g]);
+        __half2 q_tmp[H2];
+        load_vec_h2<HEAD_DIM>(Q + q_off, q_tmp);
+        #pragma unroll
+        for (int i = 0; i < H2; ++i) {
+            const float2 qv = __half22float2(q_tmp[i]);
+            q_f[g][i * 2]     = qv.x * scale_log2;
+            q_f[g][i * 2 + 1] = qv.y * scale_log2;
+        }
         #pragma unroll
         for (int e = 0; e < E; ++e) acc[g][e] = 0.0f;
         m_w[g] = -INFINITY;
@@ -151,35 +173,33 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
         load_vec_h2<HEAD_DIM>(K_cache + kv_off, k_h2);
         load_vec_h2<HEAD_DIM>(V_cache + kv_off, v_h2);
 
+        float k_f[E];
         float v_f[E];
         #pragma unroll
         for (int i = 0; i < H2; ++i) {
+            const float2 kf = __half22float2(k_h2[i]);
+            k_f[i * 2]     = kf.x;
+            k_f[i * 2 + 1] = kf.y;
             const float2 vf = __half22float2(v_h2[i]);
-            v_f[i * 2] = vf.x;
+            v_f[i * 2]     = vf.x;
             v_f[i * 2 + 1] = vf.y;
         }
 
-        // Compute dots for all G_STATIC heads with __hfma2 -> single FP32 scale_log2 after reduction
         float dots[G_STATIC];
         #pragma unroll
         for (int g = 0; g < G_STATIC; ++g) {
-            __half2 prod = __hmul2(q_h2[g][0], k_h2[0]);
+            float dot = q_f[g][0] * k_f[0];
             #pragma unroll
-            for (int i = 1; i < H2; ++i) {
-                prod = __hfma2(q_h2[g][i], k_h2[i], prod);
-            }
-            const float2 pf = __half22float2(prod);
-            dots[g] = pf.x + pf.y;
+            for (int e = 1; e < E; ++e) dot = fmaf(q_f[g][e], k_f[e], dot);
+            dots[g] = dot;
         }
 
-        // Warp-reduce all dots
         #pragma unroll
         for (int g = 0; g < G_STATIC; ++g) {
             #pragma unroll
             for (int offset = 16; offset > 0; offset >>= 1) {
                 dots[g] += __shfl_xor_sync(0xffffffff, dots[g], offset);
             }
-            dots[g] *= scale_log2;
             const float m_new = fmaxf(m_w[g], dots[g]);
             const float alpha = (m_w[g] == -INFINITY) ? 0.0f : exp2f(m_w[g] - m_new);
             const float p = exp2f(dots[g] - m_new);
@@ -221,21 +241,35 @@ paged_decode_splitkv_kernel(const __half* __restrict__ Q,
                     w_scale[w] = (s_m[w] == -INFINITY || m_max == -INFINITY) ? 0.0f : exp2f(s_m[w] - m_max);
                     l_sum += s_l[w] * w_scale[w];
                 }
-                const size_t lse_off = (static_cast<size_t>(b) * H_q + h_q) * num_splits + split_id;
-                const size_t out_off = lse_off * HEAD_DIM;
-                if (lane == 0) {
-                    partial_lse[lse_off] = (l_sum > 0.0f) ? (m_max + log2f(l_sum)) : -INFINITY;
-                }
                 const float inv_l = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
-                #pragma unroll
-                for (int e = 0; e < E; ++e) {
-                    const int d = lane * E + e;
-                    float o_sum = 0.0f;
+                if (num_splits == 1) {
+                    const size_t h_out_off = (static_cast<size_t>(b) * H_q + h_q) * HEAD_DIM;
                     #pragma unroll
-                    for (int w = 0; w < kWarps; ++w) {
-                        o_sum = fmaf(s_o[w][d], w_scale[w], o_sum);
+                    for (int e = 0; e < E; ++e) {
+                        const int d = lane * E + e;
+                        float o_sum = 0.0f;
+                        #pragma unroll
+                        for (int w = 0; w < kWarps; ++w) {
+                            o_sum = fmaf(s_o[w][d], w_scale[w], o_sum);
+                        }
+                        final_out[h_out_off + d] = __float2half_rn(o_sum * inv_l);
                     }
-                    partial_out[out_off + d] = o_sum * inv_l;
+                } else {
+                    const size_t lse_off = (static_cast<size_t>(b) * H_q + h_q) * num_splits + split_id;
+                    const size_t out_off = lse_off * HEAD_DIM;
+                    if (lane == 0) {
+                        partial_lse[lse_off] = (l_sum > 0.0f) ? (m_max + log2f(l_sum)) : -INFINITY;
+                    }
+                    #pragma unroll
+                    for (int e = 0; e < E; ++e) {
+                        const int d = lane * E + e;
+                        float o_sum = 0.0f;
+                        #pragma unroll
+                        for (int w = 0; w < kWarps; ++w) {
+                            o_sum = fmaf(s_o[w][d], w_scale[w], o_sum);
+                        }
+                        partial_out[out_off + d] = o_sum * inv_l;
+                    }
                 }
             }
             if (g + 1 < G_STATIC) __syncthreads();
@@ -278,7 +312,7 @@ __global__ void paged_decode_reduce_kernel(const float* __restrict__ partial_out
 template <int HEAD_DIM, int G_STATIC>
 void launch_splitkv(const __half* q, const __half* k_cache, const __half* v_cache,
                     const int32_t* block_table, const int32_t* context_lens,
-                    float* partial_out, float* partial_lse,
+                    __half* final_out, float* partial_out, float* partial_lse,
                     int B, int H_q, int H_kv, int num_blocks, int max_blocks_per_seq,
                     int block_size, int block_shift, int num_splits, float sm_scale,
                     cudaStream_t stream) {
@@ -288,7 +322,7 @@ void launch_splitkv(const __half* q, const __half* k_cache, const __half* v_cach
               static_cast<unsigned int>(H_kv * g_chunks),
               static_cast<unsigned int>(B));
     paged_decode_splitkv_kernel<HEAD_DIM, G_STATIC><<<grid, kThreads, 0, stream>>>(
-        q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
         H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift,
         num_splits, g_chunks, sm_scale);
 }
@@ -296,28 +330,28 @@ void launch_splitkv(const __half* q, const __half* k_cache, const __half* v_cach
 template <int HEAD_DIM>
 void dispatch_g_static(const __half* q, const __half* k_cache, const __half* v_cache,
                        const int32_t* block_table, const int32_t* context_lens,
-                       float* partial_out, float* partial_lse,
+                       __half* final_out, float* partial_out, float* partial_lse,
                        int B, int H_q, int H_kv, int num_blocks, int max_blocks_per_seq,
                        int block_size, int block_shift, int num_splits, float sm_scale,
                        cudaStream_t stream) {
     const int g_total = H_q / H_kv;
     if (g_total == 1) {
-        launch_splitkv<HEAD_DIM, 1>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 1>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else if (g_total == 2) {
-        launch_splitkv<HEAD_DIM, 2>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 2>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else if (g_total == 4) {
-        launch_splitkv<HEAD_DIM, 4>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 4>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else if (g_total == 6) {
-        launch_splitkv<HEAD_DIM, 6>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 6>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else if (g_total == 7) {
-        launch_splitkv<HEAD_DIM, 7>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 7>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else {
-        launch_splitkv<HEAD_DIM, 4>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        launch_splitkv<HEAD_DIM, 4>(q, k_cache, v_cache, block_table, context_lens, final_out, partial_out, partial_lse,
                                     B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     }
 }
@@ -373,16 +407,18 @@ void launch_paged_decode_attn(const __half* q,
     if (B <= 0 || H_q <= 0 || H_kv <= 0 || num_splits <= 0) return;
     const int block_shift = compute_block_shift(block_size);
     if (D == 64) {
-        dispatch_g_static<64>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        dispatch_g_static<64>(q, k_cache, v_cache, block_table, context_lens, out, partial_out, partial_lse,
                               B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     } else if (D == 128) {
-        dispatch_g_static<128>(q, k_cache, v_cache, block_table, context_lens, partial_out, partial_lse,
+        dispatch_g_static<128>(q, k_cache, v_cache, block_table, context_lens, out, partial_out, partial_lse,
                                B, H_q, H_kv, num_blocks, max_blocks_per_seq, block_size, block_shift, num_splits, sm_scale, stream);
     }
 
-    dim3 reduce_grid(static_cast<unsigned int>(H_q), static_cast<unsigned int>(B));
-    paged_decode_reduce_kernel<<<reduce_grid, D, 0, stream>>>(
-        partial_out, partial_lse, out, H_q, D, num_splits);
+    if (num_splits > 1) {
+        dim3 reduce_grid(static_cast<unsigned int>(H_q), static_cast<unsigned int>(B));
+        paged_decode_reduce_kernel<<<reduce_grid, D, 0, stream>>>(
+            partial_out, partial_lse, out, H_q, D, num_splits);
+    }
 }
 
 }  // namespace mco

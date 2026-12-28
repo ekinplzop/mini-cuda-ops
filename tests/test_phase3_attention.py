@@ -52,6 +52,7 @@ def _ref_attention_f32(
         (1, 12, 2, 37, 129),
         (1, 4, 2, 1, 1),
         (1, 28, 4, 513, 513),
+        (1, 12, 2, 128, 32),  # sq > sk: causal all-masked rows
     ],
 )
 def test_flash_attn_v2_cuda_and_triton(
@@ -197,3 +198,46 @@ def test_phase3_opcheck() -> None:
     qd = torch.randn(1, 8, 64, device="cuda", dtype=torch.float16)
     torch.library.opcheck(torch.ops.mini_cuda_ops.paged_kv_cache_update, (kn, vn, kc, vc, bt, pg))
     torch.library.opcheck(torch.ops.mini_cuda_ops.paged_decode_attn, (qd, kc, vc, bt, cl, None, 4))
+
+
+@pytest.mark.parametrize("num_splits", [1, 4])
+def test_paged_decode_outlier_and_unaligned_q(num_splits: int) -> None:
+    torch.manual_seed(321)
+    b, hq, hk, d, bs, ctx = 1, 28, 4, 128, 16, 64
+    num_blocks = 8
+    k_cache = torch.randn(num_blocks, hk, bs, d, device="cuda", dtype=torch.float16) * 0.1
+    v_cache = torch.randn(num_blocks, hk, bs, d, device="cuda", dtype=torch.float16) * 0.1
+    # Simulate Qwen2 Q/K bias outliers (unscaled 2*300*300 = 180000 > FP16 max 65504)
+    k_cache[:, :, 0, 0:2] = 300.0
+    q_raw = torch.randn(b * hq * d + 1, device="cuda", dtype=torch.float16)[1:].view(b, hq, d)
+    q_raw[:, :, 0:2] = 300.0
+    bt = torch.arange(num_blocks, device="cuda", dtype=torch.int32).unsqueeze(0)
+    ctx_lens = torch.tensor([ctx], device="cuda", dtype=torch.int32)
+    out = mini_cuda_ops.paged_decode_attn(q_raw, k_cache, v_cache, bt, ctx_lens, num_splits=num_splits)
+    assert torch.isfinite(out).all()
+
+    # Edge case: ctx_len == 0 produces exact zeros without NaN
+    ctx_zero = torch.tensor([0], device="cuda", dtype=torch.int32)
+    out_z = mini_cuda_ops.paged_decode_attn(q_raw, k_cache, v_cache, bt, ctx_zero, num_splits=num_splits)
+    assert torch.isfinite(out_z).all() and (out_z == 0).all()
+
+
+def test_triton_flash_attn_v2_cudagraph() -> None:
+    torch.manual_seed(55)
+    q = torch.randn(1, 12, 128, 128, device="cuda", dtype=torch.float16) * 0.5
+    k = torch.randn(1, 2, 128, 128, device="cuda", dtype=torch.float16) * 0.5
+    v = torch.randn(1, 2, 128, 128, device="cuda", dtype=torch.float16) * 0.5
+    ref = _ref_attention_f32(q, k, v, is_causal=True, sm_scale=1.0 / math.sqrt(128))
+    # Capture without prior warmup cache hit -> must NOT call autotune during capture
+    s = torch.cuda.Stream()
+    s.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(s):
+        _ = triton_flash_attn_v2(q, k, v, is_causal=True)
+    torch.cuda.current_stream().wait_stream(s)
+
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        g_out = triton_flash_attn_v2(q, k, v, is_causal=True)
+    g.replay()
+    torch.cuda.synchronize()
+    assert torch.isfinite(g_out).all() and _rel_l2(g_out, ref) < 1e-3

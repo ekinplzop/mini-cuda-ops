@@ -46,7 +46,7 @@ class Qwen2Runner:
         mode: str = "custom_w4a16_paged_cudagraph",
         max_seq_len: int = 1024,
         quantize_lm_head: bool = False,
-        paged_num_splits: int = 16,
+        paged_num_splits: int = 0,
     ) -> None:
         assert mode in (
             "eager_fp16",
@@ -61,7 +61,11 @@ class Qwen2Runner:
         self.use_paged = mode == "custom_w4a16_paged_cudagraph"
         self.max_seq_len = max_seq_len
         self.quantize_lm_head = quantize_lm_head
-        self.paged_num_splits = paged_num_splits
+        if paged_num_splits > 0:
+            self.paged_num_splits = paged_num_splits
+        else:
+            # Avoid over-splitting short sequences while still saturating SMs
+            self.paged_num_splits = max(1, min(16, (self.max_seq_len + 63) // 64))
 
         cfg = json.loads((self.model_dir / "config.json").read_text())
         self.num_layers = cfg["num_hidden_layers"]
@@ -210,7 +214,7 @@ class Qwen2Runner:
             self.k_pools[layer_idx][full_blocks, :, :rem, :].copy_(kt[:, full_blocks * self.BLOCK_SIZE :, :])
             self.v_pools[layer_idx][full_blocks, :, :rem, :].copy_(vt[:, full_blocks * self.BLOCK_SIZE :, :])
 
-    def _forward_prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
+    def _forward_prefill(self, input_ids: torch.Tensor, last_token_only: bool = False) -> torch.Tensor:
         self.reset_kv()
         seq_len = input_ids.numel()
         if seq_len > self.max_seq_len:
@@ -260,6 +264,9 @@ class Qwen2Runner:
                 act = F.silu(l["gate"].forward(hn2).float()).mul(l["up"].forward(hn2).float()).to(torch.float16)
                 h = l["down"].forward(act) + res2
 
+        if last_token_only:
+            h_last = mini_cuda_ops.rms_norm(h[-1:], self.final_norm, self.rms_eps) if self.use_w4 else self._eager_rms_norm(h[-1:], self.final_norm)
+            return self.lm_head.forward(h_last)  # [1, vocab] -> hits w4a16_gemv directly, zero dequant peak
         h = mini_cuda_ops.rms_norm(h, self.final_norm, self.rms_eps) if self.use_w4 else self._eager_rms_norm(h, self.final_norm)
         return self.lm_head.forward(h)  # [S, vocab]
 
@@ -350,7 +357,7 @@ class Qwen2Runner:
         if self.use_graph:
             self._ensure_decode_graph()
         ids = torch.tensor(prompt_ids, device="cuda", dtype=torch.int64)
-        logits = self._forward_prefill(ids)
+        logits = self._forward_prefill(ids, last_token_only=True)
         next_tok = logits[-1].argmax()
         if max_new_tokens == 1:
             return [int(next_tok.item())], 0.0, 0.0

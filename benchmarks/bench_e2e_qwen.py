@@ -54,10 +54,14 @@ def main():
         torch.cuda.reset_peak_memory_stats()
         runner = Qwen2Runner(model_dir, mode=mode, max_seq_len=512, quantize_lm_head=args.quantize_lm_head)
         ppl = runner.eval_ppl(ppl_ids)
+        peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
         # Warmup generation once before timing
         _, _, _ = runner.generate_greedy(prompt_ids, max_new_tokens=16)
         gen_ids, tok_s, decode_ms = runner.generate_greedy(prompt_ids, max_new_tokens=args.max_new_tokens)
-        peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
+        gen_peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
+        peak_gb = max(peak_gb, gen_peak_gb)
         text = tok.decode(gen_ids, skip_special_tokens=True)
 
         if ref_ids is None:
@@ -73,7 +77,7 @@ def main():
 
         print(f"\n=== Mode: {mode} ===")
         print(f"Decode tok/s   : {tok_s:.2f} ({decode_ms:.2f} ms for {args.max_new_tokens - 1} steps)")
-        print(f"Peak VRAM      : {peak_gb:.2f} GiB")
+        print(f"Peak VRAM      : {peak_gb:.2f} GiB (gen-only: {gen_peak_gb:.2f} GiB)")
         print(f"Bilingual PPL  : {ppl:.4f} (diff vs first: {ppl_diff_pct:+.2f}%)")
         print(f"Greedy prefix  : {prefix_match}/{len(gen_ids)} match")
         print(f"Sample output  : {text[:220]!r}")
@@ -82,6 +86,7 @@ def main():
             "tok_s": tok_s,
             "decode_ms": decode_ms,
             "peak_vram_gib": peak_gb,
+            "gen_peak_vram_gib": gen_peak_gb,
             "bilingual_ppl": ppl,
             "ppl_diff_pct": ppl_diff_pct,
             "greedy_prefix_match": prefix_match,

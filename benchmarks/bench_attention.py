@@ -54,9 +54,10 @@ def eager_attn(q, k, v, is_causal=True):
     vv = v.repeat_interleave(rep, dim=1)
     scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(d))
     if is_causal:
+        offset = sk - sq
         qi = torch.arange(sq, device=q.device)[:, None]
         ki = torch.arange(sk, device=q.device)[None, :]
-        scores = scores.masked_fill((ki > qi)[None, None], float("-inf"))
+        scores = scores.masked_fill((ki > (qi + offset))[None, None], float("-inf"))
     p = torch.softmax(scores.float(), dim=-1).to(q.dtype)
     return torch.matmul(p, vv)
 
