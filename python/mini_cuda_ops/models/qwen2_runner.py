@@ -1,4 +1,5 @@
-"""Lightweight Qwen2.5 runner supporting eager FP16, W4A16 (no graph), and W4A16 + CUDA Graph."""
+"""Lightweight Qwen2.5 runner supporting eager FP16, W4A16 (no graph), W4A16 + CUDA Graph,
+and full-stack Phase 3 W4A16 + FlashAttention-2 + GQA Paged Split-KV Decode + CUDA Graph."""
 
 import json
 import math
@@ -37,18 +38,30 @@ class _FP16Linear:
 class Qwen2Runner:
     """Minimal, self-contained Qwen2.5 inference runner with streaming W4A16 loading."""
 
+    BLOCK_SIZE = 16
+
     def __init__(
         self,
         model_dir: str,
-        mode: str = "custom_w4a16_cudagraph",
+        mode: str = "custom_w4a16_paged_cudagraph",
         max_seq_len: int = 1024,
+        quantize_lm_head: bool = False,
+        paged_num_splits: int = 16,
     ) -> None:
-        assert mode in ("eager_fp16", "custom_w4a16_no_graph", "custom_w4a16_cudagraph")
+        assert mode in (
+            "eager_fp16",
+            "custom_w4a16_no_graph",
+            "custom_w4a16_cudagraph",
+            "custom_w4a16_paged_cudagraph",
+        )
         self.model_dir = Path(model_dir)
         self.mode = mode
         self.use_w4 = mode != "eager_fp16"
-        self.use_graph = mode == "custom_w4a16_cudagraph"
+        self.use_graph = mode in ("custom_w4a16_cudagraph", "custom_w4a16_paged_cudagraph")
+        self.use_paged = mode == "custom_w4a16_paged_cudagraph"
         self.max_seq_len = max_seq_len
+        self.quantize_lm_head = quantize_lm_head
+        self.paged_num_splits = paged_num_splits
 
         cfg = json.loads((self.model_dir / "config.json").read_text())
         self.num_layers = cfg["num_hidden_layers"]
@@ -79,7 +92,7 @@ class Qwen2Runner:
             if b is not None:
                 b = b.to(torch.float16)
             if self.use_w4 and (w.shape[1] % 128 == 0):
-                return W4A16Linear(w, b)
+                return W4A16Linear(w, b, use_custom_hgemm=True)
             return _FP16Linear(w, b)
 
         self.embed_tokens = get_tensor("model.embed_tokens.weight").to(device="cuda", dtype=torch.float16).contiguous()
@@ -88,7 +101,10 @@ class Qwen2Runner:
             self.lm_head = _FP16Linear(self.embed_tokens)
         else:
             lm_w = get_tensor("lm_head.weight").to(torch.float16)
-            self.lm_head = _FP16Linear(lm_w)
+            if self.use_w4 and quantize_lm_head and (lm_w.shape[1] % 128 == 0):
+                self.lm_head = W4A16Linear(lm_w, use_custom_hgemm=True)
+            else:
+                self.lm_head = _FP16Linear(lm_w)
 
         self.layers = []
         for i in range(self.num_layers):
@@ -117,26 +133,52 @@ class Qwen2Runner:
         self.cos_cache = torch.cos(freqs).contiguous()
         self.sin_cache = torch.sin(freqs).contiguous()
 
-        # Pre-allocate static KV caches & decode graph buffers
-        self.k_caches = [
-            torch.zeros(1, self.num_kv_heads, self.max_seq_len, self.head_dim, device="cuda", dtype=torch.float16)
-            for _ in range(self.num_layers)
-        ]
-        self.v_caches = [
-            torch.zeros(1, self.num_kv_heads, self.max_seq_len, self.head_dim, device="cuda", dtype=torch.float16)
-            for _ in range(self.num_layers)
-        ]
-        self.attn_mask = torch.full((1, 1, 1, self.max_seq_len), -1.0e4, device="cuda", dtype=torch.float16)
+        # Pre-allocate KV caches (dense for Phase 2 modes, paged block pool for Phase 3 mode)
+        if self.use_paged:
+            self.num_blocks = (self.max_seq_len + self.BLOCK_SIZE - 1) // self.BLOCK_SIZE
+            self.k_pools = [
+                torch.zeros(self.num_blocks, self.num_kv_heads, self.BLOCK_SIZE, self.head_dim, device="cuda", dtype=torch.float16)
+                for _ in range(self.num_layers)
+            ]
+            self.v_pools = [
+                torch.zeros(self.num_blocks, self.num_kv_heads, self.BLOCK_SIZE, self.head_dim, device="cuda", dtype=torch.float16)
+                for _ in range(self.num_layers)
+            ]
+            self.block_table = torch.arange(self.num_blocks, device="cuda", dtype=torch.int32).view(1, self.num_blocks).contiguous()
+            self.g_ctx_len = torch.ones((1,), device="cuda", dtype=torch.int32)
+            self.k_caches = None
+            self.v_caches = None
+            self.attn_mask = None
+        else:
+            self.k_caches = [
+                torch.zeros(1, self.num_kv_heads, self.max_seq_len, self.head_dim, device="cuda", dtype=torch.float16)
+                for _ in range(self.num_layers)
+            ]
+            self.v_caches = [
+                torch.zeros(1, self.num_kv_heads, self.max_seq_len, self.head_dim, device="cuda", dtype=torch.float16)
+                for _ in range(self.num_layers)
+            ]
+            self.attn_mask = torch.full((1, 1, 1, self.max_seq_len), -1.0e4, device="cuda", dtype=torch.float16)
+            self.k_pools = None
+            self.v_pools = None
+            self.block_table = None
+            self.g_ctx_len = None
+
         self.g_token = torch.zeros((1,), device="cuda", dtype=torch.int64)
         self.g_pos = torch.zeros((1,), device="cuda", dtype=torch.int32)
         self.g_logits = None
         self.decode_graph = None
 
     def reset_kv(self) -> None:
-        self.attn_mask.fill_(-1.0e4)
-        for kc, vc in zip(self.k_caches, self.v_caches):
-            kc.zero_()
-            vc.zero_()
+        if self.use_paged:
+            for kp, vp in zip(self.k_pools, self.v_pools):
+                kp.zero_()
+                vp.zero_()
+        else:
+            self.attn_mask.fill_(-1.0e4)
+            for kc, vc in zip(self.k_caches, self.v_caches):
+                kc.zero_()
+                vc.zero_()
 
     def _eager_rms_norm(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
         xf = x.float()
@@ -152,14 +194,31 @@ class Qwen2Runner:
         ko = torch.cat([k0 * c - k1 * s, k1 * c + k0 * s], dim=-1).to(torch.float16)
         return qo, ko
 
+    def _write_prefill_to_paged_pool(self, layer_idx: int, k: torch.Tensor, v: torch.Tensor, seq_len: int) -> None:
+        # k, v: [seq_len, H_kv, D] -> k_pools[i]: [num_blocks, H_kv, BLOCK_SIZE, D]
+        full_blocks = seq_len // self.BLOCK_SIZE
+        rem = seq_len % self.BLOCK_SIZE
+        kt = k.transpose(0, 1).contiguous()  # [H_kv, seq_len, D]
+        vt = v.transpose(0, 1).contiguous()
+        if full_blocks > 0:
+            n_full = full_blocks * self.BLOCK_SIZE
+            kb = kt[:, :n_full, :].view(self.num_kv_heads, full_blocks, self.BLOCK_SIZE, self.head_dim).transpose(0, 1)
+            vb = vt[:, :n_full, :].view(self.num_kv_heads, full_blocks, self.BLOCK_SIZE, self.head_dim).transpose(0, 1)
+            self.k_pools[layer_idx][:full_blocks].copy_(kb)
+            self.v_pools[layer_idx][:full_blocks].copy_(vb)
+        if rem > 0:
+            self.k_pools[layer_idx][full_blocks, :, :rem, :].copy_(kt[:, full_blocks * self.BLOCK_SIZE :, :])
+            self.v_pools[layer_idx][full_blocks, :, :rem, :].copy_(vt[:, full_blocks * self.BLOCK_SIZE :, :])
+
     def _forward_prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
-        # input_ids: [S] on CUDA
         self.reset_kv()
         seq_len = input_ids.numel()
+        if seq_len > self.max_seq_len:
+            raise ValueError(f"prefill seq_len={seq_len} exceeds max_seq_len={self.max_seq_len}")
         pos = torch.arange(seq_len, device="cuda", dtype=torch.int32)
-        self.attn_mask[:, :, :, :seq_len] = 0.0
+        if not self.use_paged:
+            self.attn_mask[:, :, :, :seq_len] = 0.0
         h = F.embedding(input_ids, self.embed_tokens)  # [S, hidden]
-        rep = self.num_q_heads // self.num_kv_heads
 
         for i, l in enumerate(self.layers):
             res = h
@@ -172,13 +231,20 @@ class Qwen2Runner:
             else:
                 q, k = self._eager_rope(q, k, pos)
 
-            self.k_caches[i][0, :, :seq_len, :] = k.transpose(0, 1)
-            self.v_caches[i][0, :, :seq_len, :] = v.transpose(0, 1)
-
-            qh = q.transpose(0, 1).unsqueeze(0)  # [1, Hq, S, D]
-            kh = k.transpose(0, 1).unsqueeze(0).repeat_interleave(rep, dim=1)
-            vh = v.transpose(0, 1).unsqueeze(0).repeat_interleave(rep, dim=1)
-            attn = F.scaled_dot_product_attention(qh, kh, vh, is_causal=True)
+            if self.use_paged:
+                self._write_prefill_to_paged_pool(i, k, v, seq_len)
+                qh = q.transpose(0, 1).unsqueeze(0).contiguous()  # [1, Hq, S, D]
+                kh = k.transpose(0, 1).unsqueeze(0).contiguous()  # [1, Hkv, S, D]
+                vh = v.transpose(0, 1).unsqueeze(0).contiguous()
+                attn = mini_cuda_ops.flash_attn_v2(qh, kh, vh, is_causal=True)
+            else:
+                self.k_caches[i][0, :, :seq_len, :] = k.transpose(0, 1)
+                self.v_caches[i][0, :, :seq_len, :] = v.transpose(0, 1)
+                rep = self.num_q_heads // self.num_kv_heads
+                qh = q.transpose(0, 1).unsqueeze(0)  # [1, Hq, S, D]
+                kh = k.transpose(0, 1).unsqueeze(0).repeat_interleave(rep, dim=1)
+                vh = v.transpose(0, 1).unsqueeze(0).repeat_interleave(rep, dim=1)
+                attn = F.scaled_dot_product_attention(qh, kh, vh, is_causal=True)
             attn_out = attn.squeeze(0).transpose(0, 1).contiguous().view(seq_len, self.hidden)
             o = l["o"].forward(attn_out)
 
@@ -199,7 +265,6 @@ class Qwen2Runner:
 
     def _decode_step_impl(self, token_id: torch.Tensor, pos_gpu: torch.Tensor) -> torch.Tensor:
         h = F.embedding(token_id, self.embed_tokens)  # [1, hidden]
-        rep = self.num_q_heads // self.num_kv_heads
         for i, l in enumerate(self.layers):
             res = h
             hn = mini_cuda_ops.rms_norm(h, l["in_norm"], self.rms_eps) if self.use_w4 else self._eager_rms_norm(h, l["in_norm"])
@@ -211,17 +276,25 @@ class Qwen2Runner:
             else:
                 q, k = self._eager_rope(q, k, pos_gpu)
 
-            mini_cuda_ops.kv_cache_update(
-                k, v, self.k_caches[i], self.v_caches[i],
-                self.attn_mask[0, 0, 0] if i == 0 else None,
-                pos_gpu,
-            )
-
-            qh = q.transpose(0, 1).unsqueeze(0)  # [1, Hq, 1, D]
-            kh = self.k_caches[i].repeat_interleave(rep, dim=1)
-            vh = self.v_caches[i].repeat_interleave(rep, dim=1)
-            attn = F.scaled_dot_product_attention(qh, kh, vh, attn_mask=self.attn_mask)
-            attn_out = attn.squeeze(0).transpose(0, 1).contiguous().view(1, self.hidden)
+            if self.use_paged:
+                mini_cuda_ops.paged_kv_cache_update(k, v, self.k_pools[i], self.v_pools[i], self.block_table, pos_gpu)
+                attn = mini_cuda_ops.paged_decode_attn(
+                    q, self.k_pools[i], self.v_pools[i], self.block_table, self.g_ctx_len,
+                    num_splits=self.paged_num_splits,
+                )
+                attn_out = attn.view(1, self.hidden)
+            else:
+                mini_cuda_ops.kv_cache_update(
+                    k, v, self.k_caches[i], self.v_caches[i],
+                    self.attn_mask[0, 0, 0] if i == 0 else None,
+                    pos_gpu,
+                )
+                rep = self.num_q_heads // self.num_kv_heads
+                qh = q.transpose(0, 1).unsqueeze(0)  # [1, Hq, 1, D]
+                kh = self.k_caches[i].repeat_interleave(rep, dim=1)
+                vh = self.v_caches[i].repeat_interleave(rep, dim=1)
+                attn = F.scaled_dot_product_attention(qh, kh, vh, attn_mask=self.attn_mask)
+                attn_out = attn.squeeze(0).transpose(0, 1).contiguous().view(1, self.hidden)
             o = l["o"].forward(attn_out)
 
             if self.use_w4:
@@ -244,6 +317,8 @@ class Qwen2Runner:
             return
         self.g_token.zero_()
         self.g_pos.zero_()
+        if self.use_paged:
+            self.g_ctx_len.fill_(1)
         s = torch.cuda.Stream()
         s.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(s):
@@ -254,6 +329,7 @@ class Qwen2Runner:
         with torch.cuda.graph(g):
             self.g_logits = self._decode_step_impl(self.g_token, self.g_pos)
         self.decode_graph = g
+        self.reset_kv()
 
     @torch.inference_mode()
     def eval_ppl(self, token_ids: List[int]) -> float:
@@ -265,33 +341,48 @@ class Qwen2Runner:
 
     @torch.inference_mode()
     def generate_greedy(self, prompt_ids: List[int], max_new_tokens: int = 64):
+        if max_new_tokens <= 0:
+            return [], 0.0, 0.0
+        if len(prompt_ids) + max_new_tokens > self.max_seq_len:
+            raise ValueError(
+                f"total length {len(prompt_ids) + max_new_tokens} exceeds max_seq_len={self.max_seq_len}"
+            )
         if self.use_graph:
             self._ensure_decode_graph()
         ids = torch.tensor(prompt_ids, device="cuda", dtype=torch.int64)
         logits = self._forward_prefill(ids)
         next_tok = logits[-1].argmax()
-        generated = [int(next_tok.item())]
-        cur_pos = len(prompt_ids)
+        if max_new_tokens == 1:
+            return [int(next_tok.item())], 0.0, 0.0
+
+        gen_ids_gpu = torch.empty(max_new_tokens, device="cuda", dtype=torch.int64)
+        gen_ids_gpu[0].copy_(next_tok)
+        self.g_token.copy_(next_tok.view(1))
+        self.g_pos.fill_(len(prompt_ids))
+        if self.use_paged:
+            self.g_ctx_len.fill_(len(prompt_ids) + 1)
 
         torch.cuda.synchronize()
         ev_start = torch.cuda.Event(enable_timing=True)
         ev_end = torch.cuda.Event(enable_timing=True)
         ev_start.record()
 
-        for _ in range(max_new_tokens - 1):
-            self.g_token.fill_(generated[-1])
-            self.g_pos.fill_(cur_pos)
+        for step in range(1, max_new_tokens):
             if self.use_graph:
                 self.decode_graph.replay()
                 step_logits = self.g_logits
             else:
                 step_logits = self._decode_step_impl(self.g_token, self.g_pos)
-            generated.append(int(step_logits[0].argmax().item()))
-            cur_pos += 1
+            next_tok = step_logits[0].argmax()
+            gen_ids_gpu[step].copy_(next_tok)
+            self.g_token.copy_(next_tok.view(1))
+            self.g_pos.add_(1)
+            if self.use_paged:
+                self.g_ctx_len.add_(1)
 
         ev_end.record()
         ev_end.synchronize()
         decode_ms = ev_start.elapsed_time(ev_end)
-        decode_tokens = max(1, max_new_tokens - 1)
-        tok_s = decode_tokens / (decode_ms * 1e-3)
+        generated = gen_ids_gpu.cpu().tolist()
+        tok_s = (max_new_tokens - 1) / (decode_ms * 1e-3)
         return generated, tok_s, decode_ms

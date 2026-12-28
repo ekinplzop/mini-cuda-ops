@@ -1,0 +1,41 @@
+=== Nsight Compute: Phase 3 FlashAttention-2 (seq=4096, H_q=28, H_kv=4, D=128, causal) ===
+==PROF== Connected to process 17294 (/usr/bin/python3.12)
+==PROF== Profiling "void mco::<unnamed>::flash_attn_v2_kernel<(int)128>(const __half *, const __half *, const __half *, __half *, int, int, int, int, float, bool)": 0%....50%....100% - 9 passes
+==PROF== Disconnected from process 17294
+[17294] python3.12@127.0.0.1
+  void unnamed>::flash_attn_v2_kernel<128>(const __half *, const __half *, const __half *, __half *, int, int, int, int, float, bool) (64, 28, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 12.0
+    Section: Command line profiler metrics
+    -------------------------------------------------------------- --------------- ------------
+    Metric Name                                                        Metric Unit Metric Value
+    -------------------------------------------------------------- --------------- ------------
+    dram__throughput.avg.pct_of_peak_sustained_elapsed                           %         3.55
+    gpu__time_duration.sum                                                      ms         2.15
+    l1tex__t_sector_hit_rate.pct                                                 %         2.27
+    launch__registers_per_thread                                   register/thread          148
+    lts__t_sector_hit_rate.pct                                                   %        98.21
+    sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active               %        37.23
+    sm__throughput.avg.pct_of_peak_sustained_elapsed                             %        34.58
+    sm__warps_active.avg.pct_of_peak_sustained_active                            %        16.30
+    -------------------------------------------------------------- --------------- ------------
+
+
+=== Nsight Compute: Phase 3 Paged Split-KV Decode (B=1, ctx=4096, H_q=28, H_kv=4, D=128) ===
+==PROF== Connected to process 17366 (/usr/bin/python3.12)
+==PROF== Profiling "void mco::<unnamed>::paged_decode_splitkv_kernel<(int)128, (int)7>(const __half *, const __half *, const __half *, const int *, const int *, float *, float *, int, int, int, int, int, int, int, int, float)": 0%....50%....100% - 9 passes
+==PROF== Disconnected from process 17366
+[17366] python3.12@127.0.0.1
+  void unnamed>::paged_decode_splitkv_kernel<128, 7>(const __half *, const __half *, const __half *, const int *, const int *, float *, float *, int, int, int, int, int, int, int, int, float) (32, 4, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 12.0
+    Section: Command line profiler metrics
+    -------------------------------------------------------------- --------------- ------------
+    Metric Name                                                        Metric Unit Metric Value
+    -------------------------------------------------------------- --------------- ------------
+    dram__throughput.avg.pct_of_peak_sustained_elapsed                           %        41.04
+    gpu__time_duration.sum                                                      us        23.58
+    l1tex__t_sector_hit_rate.pct                                                 %        27.94
+    launch__registers_per_thread                                   register/thread          113
+    lts__t_sector_hit_rate.pct                                                   %         5.73
+    sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active               %            0
+    sm__throughput.avg.pct_of_peak_sustained_elapsed                             %        43.76
+    sm__warps_active.avg.pct_of_peak_sustained_active                            %        29.69
+    -------------------------------------------------------------- --------------- ------------
+

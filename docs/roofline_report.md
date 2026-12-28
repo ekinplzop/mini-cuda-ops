@@ -156,39 +156,98 @@ All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid 
 
 *(The `~3 µs` gap between `cudaEvent` `55.6 µs` and `ncu` kernel duration `52.54 µs` accounts for WSL2 host launch overhead; actual on-GPU hardware bandwidth on `qwen7b_mlp_m1` is `~666 GB/s = 84.0%` of the measured `792.42 GB/s` ceiling. For `M >= 8`, Phase 4 can add a Tensor Core W4A16 GEMM path.)*
 
-### 2.2 Fused Ops: CUDA C++ vs Triton vs PyTorch Eager (`benchmarks/results/fused_ops.json`)
+### 2.2 Fused Ops: CUDA C++ vs Triton vs PyTorch Eager (`benchmarks/results/fused_ops.json`, Post-Audit)
 
 | Op | Shape | Eager (µs) | Triton (µs) | CUDA (µs) | CUDA / Eager | CUDA BW (GB/s) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `rms_norm` | `B1_decode` | `22.85` | `4.42` | `6.46` | `3.53×` | `3.3` |
-| `fused_add_rms_norm` | `B1_decode` | `28.10` | `4.42` | `6.46` | `4.35×` | `5.5` |
+| `fused_add_rms_norm` | `B1_decode` | `30.24` | `4.42` | `6.46` | `4.68×` | `5.5` |
 | `fused_swiglu` | `B1_decode` | `16.70` | `4.42` | `4.42` | `3.78×` | `25.7` |
-| `fused_rope` | `B1_decode` | `105.18` | `8.51` | `8.51` | **`12.36×`** | `1.9` |
+| `fused_rope` | `B1_decode` | `96.00` | `4.42` | `4.42` | `21.74×` | `3.7` |
 | `rms_norm` | `B8_decode` | `24.90` | `4.42` | `6.46` | `3.85×` | `18.9` |
-| `fused_add_rms_norm` | `B8_decode` | `31.52` | `4.42` | `6.46` | **`4.88×`** | `36.6` |
-| `fused_swiglu` | `B8_decode` | `16.70` | `4.42` | `6.46` | `2.58×` | `140.7` |
-| `fused_rope` | `B8_decode` | `95.30` | `8.51` | `8.51` | **`11.20×`** | `15.4` |
-| `rms_norm` | `S1024_prefill` | `98.62` | `20.80` | `22.85` | `4.32×` | `642.8` |
-| `fused_add_rms_norm` | `S1024_prefill` | `119.52` | `39.46` | `43.33` | `2.76×` | `677.8` |
-| **`fused_swiglu`** | **`S1024_prefill`** | **`963.90`** | **`152.90`** | **`152.90`** | **`6.30×`** | **`761.2`** |
-| `fused_rope` | `S1024_prefill` | `170.05` | `43.46` | `43.33` | `3.92×` | `387.2` |
+| `fused_add_rms_norm` | `B8_decode` | `31.52` | `4.42` | `6.46` | `4.88×` | `36.6` |
+| `fused_swiglu` | `B8_decode` | `16.70` | `4.42` | `4.42` | `3.78×` | `205.9` |
+| `fused_rope` | `B8_decode` | `89.15` | `4.42` | `4.42` | `20.19×` | `29.7` |
+| `rms_norm` | `S1024_prefill` | `96.58` | `20.80` | `24.90` | `3.88×` | `589.9` |
+| `fused_add_rms_norm` | `S1024_prefill` | `117.57` | `43.33` | `45.38` | `2.59×` | `647.2` |
+| `fused_swiglu` | `S1024_prefill` | `964.93` | `154.94` | `154.94` | `6.23×` | `751.2` |
+| `fused_rope` | `S1024_prefill` | `172.10` | `37.18` | `35.14` | `4.90×` | `477.5` |
 
-### 2.3 End-to-End `Qwen2.5-1.5B-Instruct` & Cross-Project Comparison vs `mini-infer`
+*(Post-audit fix: `fused_rope` switched from `.clone()` + in-place to out-of-place single-pass with `0 <= pos < max_seq` guard, dropping `B1_decode`/`B8_decode` latency from `8.51 µs` to **`4.42 µs` (`21.74×` vs Eager)** and raising `S1024_prefill` BW from `387.2` to **`477.5 GB/s`**.)*
 
-Measured via `benchmarks/bench_e2e_qwen.py` (`prompt_len=43`, `max_new_tokens=64`, `ppl_tokens=133`, raw output `benchmarks/results/e2e_qwen1.5b.json`):
+### 2.3 Phase 2 Audit Fixes & `Qwen2.5-1.5B-Instruct` Cross-Project Comparison
 
-| Engine / Mode | Decode (`tok/s`) | 63-Step (ms) | Peak VRAM | Bilingual PPL | Speedup vs CPU | Speedup vs Eager |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Project 1 `mini-infer` (CPU `Q4_0`, i5-13500HX) | `34.07` | `-` | `953.78 MB` (RAM) | `-` | `1.00×` | `-` |
-| `mini-cuda-ops` (`eager_fp16`) | `82.17` | `766.73` | `3.05 GiB` | `33.01` | `2.41×` | `1.00×` |
-| `mini-cuda-ops` (`custom_w4a16_no_graph`) | `133.45` | `472.08` | **`1.25 GiB`** | `39.73` (`+20.35%`) | `3.92×` | `1.62×` |
-| **`mini-cuda-ops` (`custom_w4a16_cudagraph`)** | **`282.05`** | **`223.37`** | **`1.25 GiB`** | `39.73` (`+20.35%`) | **`8.28×`** | **`3.43×`** |
+All **7/7 Phase 2 Audit Report items** were implemented and verified:
 
-**Key Takeaways**:
-- **CUDA Graph alone delivers a `2.11×` speedup** on the exact same W4A16 + fused operator stack (`133.45 -> 282.05 tok/s`, `3.55 ms/token`), with identical greedy generation output between `no_graph` and `cudagraph`.
-- Peak VRAM drops **`2.44×`** (`3.05 -> 1.25 GiB`), leaving abundant headroom for `Qwen2.5-7B-Instruct (W4A16)`.
-- The `+20.35%` bilingual PPL delta matches expected 4-bit symmetric RTN sensitivity on small `1.5B` models (consistent with `mini-infer`'s `Qwen2.5-1.5B Q4_0` measurements). Note: `lm_head` remains FP16 (`~467 MB` tied to `embed_tokens`).
+- **P0-1 (`w4a16_gemv.cu`)**: Shifted magic bias from `0x6400/0x6408` to **`0x5000/0x5008`** (`(q-8)/32.0`) with `scale * 32.0f` in FP32 — eliminates FP16 accumulation overflow on outlier activations up to `|x| = 65504` with **zero extra instructions/registers** (verified `9000.0` & `50000.0` regression tests and unchanged `qwen7b_mlp_m1 = 630.28 GB/s / 79.5%` measured ceiling, `3.34×` vs FP16).
+- **P0-2 (`rope.cu`, `torch_ops.cpp`, `qwen2_runner.py`)**: Full device/shape/dtype/`attn_mask` checks, `0 <= pos < max_seq` bounds guards in both `fused_rope` and `kv_cache_update`, length checks in `Qwen2Runner`, and `kv_cache_update` added to `test_phase2_opcheck`.
+- **P1-1 (`qwen2_runner.py`)**: Enabled `use_custom_hgemm=True` in `W4A16Linear` so Prefill runs Phase 1 `hgemm(version=5)`. *(`Qwen2.5-7B-Instruct` W4A16 shards are downloading from ModelScope; E2E benchmark will follow once download completes.)*
+- **P1-2 (`w4a16_pack.cu`)**: Switched to asymmetric range-preserving scale `max(w_max / 7, -w_min / 8)` with `1.0e-7f` FP16-safe floor (matching `mini-infer` `Q4_0`), cutting `Qwen2.5-1.5B` bilingual PPL delta from **`+20.35%` -> `+9.14%`** (virtually identical to `mini-infer`'s **`+8.88%`**!).
+- **P1-3 (`rope.cu`, `torch_ops.cpp`, `triton_ops/*`)**: Eliminated `.clone()` in CUDA/Triton `fused_rope`, added 16B alignment guards in `w4a16_dequant`/`w4a16_gemv` (cloning unaligned `x` slice), and added `.is_contiguous()` / empty / `tl.int64` offset hardening to all Triton ops.
+- **P2-1 & P2-2 (`quantize.py`, `qwen2_runner.py`, `bench_e2e_qwen.py`)**: GPU-side `argmax` buffer (eliminating 63 per-token `.item()` D2H syncs -> **`no_graph` jumped `133.45 -> 229.68–242.87 tok/s`**), `enable_gqa=True` tested (found PyTorch 2.11 SDPA+mask+GQA slowdown to `83 tok/s`, kept `repeat_interleave` for Phase 2 mode and replaced entirely with custom Phase 3 `paged_decode_attn`!), optional `--quantize-lm-head`, `m==0` fast return, `reset_kv()` after graph capture, and `max_new_tokens <= 1` guard.
 
 ### 2.4 Phase 2 Verification Gates
 
-- `pytest -v tests/test_phase0_smoke.py tests/test_phase1_hgemm.py tests/test_phase2_quant_fused.py`: **83/83 PASSED** (`4.44s`), including `w4a16` (`M=1,2,4,8`, odd `N=3585`, bias), CUDA & Triton parity for all 4 fused ops, `torch.library.opcheck` on all new ops, and full mini-Transformer decoder `CUDAGraph` capture/replay.
+- `pytest -v tests/test_phase0_smoke.py tests/test_phase1_hgemm.py tests/test_phase2_quant_fused.py`: **87/87 PASSED** (including outlier `9000.0`/`50000.0`, unaligned slice, `m==0`, OOB `pos`, and `kv_cache_update` `opcheck`).
+
+---
+
+## 3. Phase 3 — FlashAttention-2 (CUDA + Triton) & GQA Paged Split-KV FlashDecoding
+
+### 3.1 Prefill: FlashAttention-2 (`benchmarks/results/attention_phase3.json`, `B=1, H_q=28, H_kv=4, D=128, Causal`)
+
+Hand-written PTX Tensor Core `mma.sync.m16n8k16` + `ldmatrix.x4{.trans}` + `cp.async` + Online Softmax + Causal Early-Skip (`csrc/attention/flash_attn_v2.cu`, `kBr=64, kBc=32, kWarps=4`, `+8` half SMEM padding) vs Triton FA2 (`python/mini_cuda_ops/triton_ops/flash_attn_v2.py`) vs PyTorch `SDPA` vs Eager `O(N^2)`:
+
+| Seq | Eager ms (Extra VRAM) | SDPA ms (TFLOPS, VRAM) | Triton FA2 ms (TFLOPS, VRAM) | CUDA FA2 ms (TFLOPS, VRAM) | CUDA % SDPA | CUDA `rel_l2` |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1024` | `1.56` (`302.1 MiB`) | `0.14` (`53.8T`, `7.1 MiB`) | `0.15` (`51.6T`, `7.0 MiB`) | `0.15` (`50.3T`, `7.0 MiB`) | **`93.5%`** | `2.26e-04` |
+| `2048` | `6.62` (`1148.0 MiB`) | `0.43` (`69.7T`, `14.2 MiB`) | `0.45` (`67.0T`, `14.0 MiB`) | `0.47` (`63.8T`, `14.0 MiB`) | **`91.5%`** | `2.43e-04` |
+| `4096` | `24.71` (`4536.1 MiB`) | `1.52` (`79.2T`, `28.4 MiB`) | `1.58` (`76.0T`, `28.0 MiB`) | `1.71` (`70.3T`, `28.0 MiB`) | **`88.7%`** | `2.60e-04` |
+| `8192` | **OOM / skipped** | `5.82` (`82.7T`, `56.9 MiB`) | `6.07` (`79.2T`, `56.0 MiB`) | `6.59` (`73.0T`, `56.0 MiB`) | **`88.3%`** | `2.72e-04` |
+| `16384` | **OOM / skipped** | `22.34` (`86.1T`, `113.8 MiB`) | `23.83` (`80.8T`, `112.0 MiB`) | `26.46` (`72.7T`, `112.0 MiB`) | **`84.5%`** | `2.80e-04` |
+
+- **Exact `O(N^2) -> O(N)` Memory Scaling**: At `seq=4096`, Eager allocates **`4536.1 MiB`** while both CUDA & Triton FA2 allocate **`28.0 MiB` (`162×` reduction)**; at `seq=8192/16384` Eager OOMs while FA2 runs cleanly in `56.0 / 112.0 MiB`.
+- **`ncu` Tuning (`kBc: 64 -> 32`, `seq=4096`)**: Registers dropped `181 -> 148`, achieved warp occupancy doubled `8.33% -> 16.30%`, Tensor Core pipe climbed `27.78% -> 37.23%`, boosting `seq=4096` from `53.9 -> 70.3 TFLOPS` (`88.8%` of SDPA) and `seq=16384` from `56.5 -> 72.7–75.7 TFLOPS`.
+
+### 3.2 Decode: GQA Paged Split-KV FlashDecoding (`H_q=28, H_kv=4, D=128, block_size=16`)
+
+**3-Step `ncu`-Driven Optimization Ladder (`B=1, ctx=4096`, `paged_decode_splitkv_kernel`)**:
+
+| Version | Key Optimization | `ncu` dur | DRAM% | SM% | Occ% | Regs | `B=8, ctx=8192` Eff BW |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| v0 | Runtime `g_cnt` loop (local-mem spill), 4 warps | `50.88 µs` | `18.93%` | `21.55%` | `15.18%` | `113` | `223.0 GB/s` (`5.19×` vs rep) |
+| v1 | Compile-time `G_STATIC` + pow2 block shift | `36.93 µs` | `25.92%` | `25.09%` | `15.15%` | `96` | `355.1 GB/s` (`8.27×` vs rep) |
+| **v2** | **`half2` Q + `__hfma2` + 8 warps + 3 CTAs/SM** | **`23.58 µs`** | **`41.04%`** | **`43.76%`** | **`29.69%`** | `113` | **`469.7 GB/s` (`10.95×` vs rep)** |
+
+**Full Paged Split-KV Sweep (`benchmarks/results/attention_phase3.json`)**:
+
+| B | Ctx | `SDPA+repeat` (µs) | `SDPA gqa` (µs) | `Paged Split-KV` (µs) | vs `repeat` | vs `gqa` | Eff BW (GB/s) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1` | `512` | `43.33` | `12.61` | **`16.70`** | **`2.59×`** | `0.75×` | `63.6` |
+| `1` | `2048` | `92.48` | `18.75` | **`22.85`** | **`4.05×`** | `0.82×` | `184.2` |
+| `1` | `4096` | `162.37` | `26.94` | **`31.04`** | **`5.23×`** | `0.87×` | `270.7` |
+| `1` | `8192` | `326.98` | `37.18` | **`49.47`** | **`6.61×`** | `0.75×` | `339.4` |
+| `4` | `512` | `135.49` | `16.70` | **`20.80`** | **`6.51×`** | `0.80×` | `204.4` |
+| `4` | `2048` | `408.90` | `33.09` | **`55.62`** | **`7.35×`** | `0.59×` | `302.7` |
+| `4` | `4096` | `790.85` | `57.86` | **`88.38`** | **`8.95×`** | `0.65×` | `380.3` |
+| `4` | `8192` | `1564.99` | `104.74` | **`161.63`** | **`9.68×`** | `0.65×` | `415.6` |
+| `8` | `512` | `255.58` | `22.85` | **`35.14`** | **`7.27×`** | `0.65×` | `242.0` |
+| `8` | `2048` | `805.18` | `55.62` | **`88.38`** | **`9.11×`** | `0.63×` | `380.9` |
+| `8` | `4096` | `1567.04` | `98.62` | **`160.06`** | **`9.79×`** | `0.62×` | `420.0` |
+| `8` | `8192` | `3131.71` | `181.76` | **`286.02`** | **`10.95×`** | `0.64×` | `469.7` |
+
+### 3.3 Full-Stack End-to-End `Qwen2.5-1.5B-Instruct` (`benchmarks/results/e2e_qwen1.5b.json`)
+
+| Engine / Mode | Decode (`tok/s`) | 63-Step (ms) | Peak VRAM | Bilingual PPL | vs `eager_fp16` | vs `mini-infer` CPU |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Project 1 `mini-infer` (CPU `Q4_0`, i5-13500HX) | `34.07` | `-` | `953.78 MB` (RAM) | `(+8.88% delta)` | `-` | `1.00×` |
+| `mini-cuda-ops` (`eager_fp16`) | **`82.52`** | `763.46` | `3.05 GiB` | `33.01` (`+0.00%`) | **`1.00×`** | **`2.42×`** |
+| `mini-cuda-ops` (`custom_w4a16_no_graph`, Post-Audit) | **`229.68`** | `274.29` | `1.25 GiB` | `36.03` (`+9.14%`) | **`2.78×`** | **`6.74×`** |
+| `mini-cuda-ops` (`custom_w4a16_cudagraph`, Phase 2) | **`303.15`** | `207.82` | `1.25 GiB` | `36.03` (`+9.14%`) | **`3.67×`** | **`8.90×`** |
+| **`mini-cuda-ops` (`custom_w4a16_paged_cudagraph`, Phase 3)** | **`443.20`** | `142.15` | `1.26 GiB` | `35.96` (`+8.93%`) | **`5.37×`** | **`13.01×`** |
+
+*(Note: Replacing `repeat_interleave` + `attn_mask` with our custom `paged_kv_cache_update` + `paged_decode_attn` inside CUDA Graph delivers a consistent **`1.46×` end-to-end jump** over Phase 2 CUDA Graph — peaking at `464.89 tok/s` pre-tune and `443.20 tok/s` in the post-tune run depending on WSL2 boost clocks — while matching `mini-infer` PPL degradation **`+8.93%` vs `+8.88%`**.)*
+
+### 3.4 Phase 3 Verification Gates
+
+- `pytest -q` (full Phase 0 + 1 + 2 + 3 suite): **139/139 PASSED** (`17.42s`), including `flash_attn_v2` (CUDA & Triton, `D in {64,128}`, causal/non-causal, MHA/GQA, non-tile-multiple `S_q/S_k`), `paged_decode_attn` (shuffled block table, variable `context_lens`, `num_splits in {1,4,16}`), `CUDAGraph` replay across block boundaries, and `torch.library.opcheck` on all custom ops.

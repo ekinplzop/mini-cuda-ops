@@ -3,10 +3,13 @@
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAGuard.h>
 
+#include <cstdint>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <tuple>
 
+#include "mco/attention.cuh"
 #include "mco/common.cuh"
 #include "mco/fused.cuh"
 #include "mco/hgemm.cuh"
@@ -95,6 +98,8 @@ at::Tensor w4a16_dequant_cuda(const at::Tensor& qweight, const at::Tensor& scale
     const int64_t N = qweight.size(0), K = qweight.size(1) * 8;
     TORCH_CHECK(K % mco::kW4A16GroupSize == 0 && scales.size(0) == N && scales.size(1) == K / mco::kW4A16GroupSize,
                 "w4a16_dequant: shape mismatch");
+    TORCH_CHECK((reinterpret_cast<uintptr_t>(qweight.data_ptr<int32_t>()) & 0xF) == 0,
+                "w4a16_dequant: qweight must be 16B aligned");
     auto out = at::empty({N, K}, scales.options());
     c10::cuda::CUDAGuard guard(qweight.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(qweight.get_device()).stream();
@@ -130,8 +135,12 @@ at::Tensor w4a16_gemv_cuda(const at::Tensor& x, const at::Tensor& qweight, const
     auto out = at::empty(out_sizes, x.options());
     c10::cuda::CUDAGuard guard(x.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(x.get_device()).stream();
+    TORCH_CHECK((reinterpret_cast<uintptr_t>(qweight.data_ptr<int32_t>()) & 0xF) == 0,
+                "w4a16_gemv: qweight must be 16B aligned");
+    at::Tensor x_aligned = ((reinterpret_cast<uintptr_t>(x.data_ptr<at::Half>()) & 0xF) == 0)
+        ? x : x.clone(at::MemoryFormat::Contiguous);
     mco::launch_w4a16_gemv(
-        reinterpret_cast<const __half*>(x.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(x_aligned.data_ptr<at::Half>()),
         reinterpret_cast<const uint32_t*>(qweight.data_ptr<int32_t>()),
         reinterpret_cast<const __half*>(scales.data_ptr<at::Half>()),
         bias_ptr,
@@ -194,23 +203,37 @@ std::tuple<at::Tensor, at::Tensor> fused_rope_cuda(const at::Tensor& q, const at
     TORCH_CHECK(q.is_cuda() && k.is_cuda() && cos_cache.is_cuda() && sin_cache.is_cuda() && positions.is_cuda(),
                 "fused_rope: all tensors must be CUDA");
     TORCH_CHECK(q.device() == k.device() && q.device() == cos_cache.device() &&
-                q.device() == sin_cache.device() && q.device() == positions.device(), "fused_rope: device mismatch");
+                q.device() == sin_cache.device() && q.device() == positions.device(),
+                "fused_rope: device mismatch");
     TORCH_CHECK(q.scalar_type() == at::kHalf && k.scalar_type() == at::kHalf &&
                 cos_cache.scalar_type() == at::kFloat && sin_cache.scalar_type() == at::kFloat &&
-                positions.scalar_type() == at::kInt, "fused_rope: dtype mismatch");
+                positions.scalar_type() == at::kInt,
+                "fused_rope: dtype mismatch");
     TORCH_CHECK(q.dim() == 3 && k.dim() == 3 && q.is_contiguous() && k.is_contiguous() &&
+                cos_cache.dim() == 2 && sin_cache.dim() == 2 &&
                 cos_cache.is_contiguous() && sin_cache.is_contiguous() && positions.is_contiguous(),
                 "fused_rope: shape/contiguous mismatch");
-    auto q_out = q.clone();
-    auto k_out = k.clone();
+    const int64_t num_tokens = q.size(0);
+    const int64_t head_dim = q.size(2);
+    TORCH_CHECK(k.size(0) == num_tokens && k.size(2) == head_dim, "fused_rope: q/k shape mismatch");
+    TORCH_CHECK(head_dim > 0 && (head_dim % 2) == 0, "fused_rope: head_dim must be positive even");
+    TORCH_CHECK(cos_cache.sizes() == sin_cache.sizes() && cos_cache.size(1) == head_dim / 2,
+                "fused_rope: cos/sin cache shape mismatch");
+    TORCH_CHECK(positions.numel() >= num_tokens, "fused_rope: positions too short");
+
+    auto q_out = at::empty_like(q);
+    auto k_out = at::empty_like(k);
+    if (num_tokens == 0) return std::make_tuple(q_out, k_out);
     c10::cuda::CUDAGuard guard(q.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(q.get_device()).stream();
     mco::launch_fused_rope(
+        reinterpret_cast<const __half*>(q.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(k.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(q_out.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(k_out.data_ptr<at::Half>()),
         cos_cache.data_ptr<float>(), sin_cache.data_ptr<float>(), positions.data_ptr<int32_t>(),
-        static_cast<int>(q.size(0)), static_cast<int>(q.size(1)), static_cast<int>(k.size(1)),
-        static_cast<int>(q.size(2)), s);
+        static_cast<int>(num_tokens), static_cast<int>(q.size(1)), static_cast<int>(k.size(1)),
+        static_cast<int>(head_dim), static_cast<int>(cos_cache.size(0)), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return std::make_tuple(q_out, k_out);
 }
@@ -221,12 +244,31 @@ void kv_cache_update_cuda(const at::Tensor& k_new, const at::Tensor& v_new,
                           const at::Tensor& pos_gpu) {
     TORCH_CHECK(k_new.is_cuda() && v_new.is_cuda() && k_cache.is_cuda() && v_cache.is_cuda() && pos_gpu.is_cuda(),
                 "kv_cache_update: CUDA required");
+    TORCH_CHECK(k_new.device() == v_new.device() && k_new.device() == k_cache.device() &&
+                k_new.device() == v_cache.device() && k_new.device() == pos_gpu.device(),
+                "kv_cache_update: device mismatch");
+    TORCH_CHECK(k_new.scalar_type() == at::kHalf && v_new.scalar_type() == at::kHalf &&
+                k_cache.scalar_type() == at::kHalf && v_cache.scalar_type() == at::kHalf,
+                "kv_cache_update: float16 required");
     TORCH_CHECK(k_new.is_contiguous() && v_new.is_contiguous() && k_cache.is_contiguous() && v_cache.is_contiguous(),
                 "kv_cache_update: contiguous required");
-    TORCH_CHECK(pos_gpu.scalar_type() == at::kInt && pos_gpu.numel() == 1, "kv_cache_update: pos_gpu must be int32[1]");
+    TORCH_CHECK(k_cache.dim() == 4 && k_cache.size(0) == 1 && v_cache.sizes() == k_cache.sizes(),
+                "kv_cache_update: k_cache/v_cache must match [1, H_kv, max_seq, D]");
+    const int64_t h_kv = k_cache.size(1);
+    const int64_t max_seq = k_cache.size(2);
+    const int64_t head_dim = k_cache.size(3);
+    TORCH_CHECK(k_new.numel() == h_kv * head_dim && v_new.numel() == h_kv * head_dim,
+                "kv_cache_update: k_new/v_new numel mismatch");
+    TORCH_CHECK(pos_gpu.scalar_type() == at::kInt && pos_gpu.numel() == 1,
+                "kv_cache_update: pos_gpu must be int32[1]");
+
     __half* mask_ptr = nullptr;
     if (attn_mask.has_value() && attn_mask.value().defined()) {
-        mask_ptr = reinterpret_cast<__half*>(attn_mask->data_ptr<at::Half>());
+        const auto& m = attn_mask.value();
+        TORCH_CHECK(m.is_cuda() && m.device() == k_new.device() && m.scalar_type() == at::kHalf &&
+                    m.is_contiguous() && m.numel() >= max_seq,
+                    "kv_cache_update: invalid attn_mask");
+        mask_ptr = reinterpret_cast<__half*>(m.data_ptr<at::Half>());
     }
     c10::cuda::CUDAGuard guard(k_new.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(k_new.get_device()).stream();
@@ -236,7 +278,7 @@ void kv_cache_update_cuda(const at::Tensor& k_new, const at::Tensor& v_new,
         reinterpret_cast<__half*>(k_cache.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(v_cache.data_ptr<at::Half>()),
         mask_ptr, pos_gpu.data_ptr<int32_t>(),
-        static_cast<int>(k_cache.size(1)), static_cast<int>(k_cache.size(2)), static_cast<int>(k_cache.size(3)), s);
+        static_cast<int>(h_kv), static_cast<int>(max_seq), static_cast<int>(head_dim), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -257,6 +299,147 @@ at::Tensor fused_swiglu_cuda(const at::Tensor& gate, const at::Tensor& up) {
     return out;
 }
 
+
+at::Tensor flash_attn_v2_cuda(const at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
+                              bool is_causal, std::optional<double> sm_scale) {
+    TORCH_CHECK(q.is_cuda() && k.is_cuda() && v.is_cuda(), "flash_attn_v2: CUDA required");
+    TORCH_CHECK(q.device() == k.device() && q.device() == v.device(), "flash_attn_v2: device mismatch");
+    TORCH_CHECK(q.scalar_type() == at::kHalf && k.scalar_type() == at::kHalf && v.scalar_type() == at::kHalf,
+                "flash_attn_v2: float16 required");
+    TORCH_CHECK(q.is_contiguous() && k.is_contiguous() && v.is_contiguous(), "flash_attn_v2: contiguous required");
+    TORCH_CHECK(q.dim() == 4 && k.dim() == 4 && v.dim() == 4, "flash_attn_v2: 4D [B, H, S, D] required");
+    const int64_t B = q.size(0), H_q = q.size(1), S_q = q.size(2), D = q.size(3);
+    const int64_t H_kv = k.size(1), S_k = k.size(2);
+    TORCH_CHECK(k.size(0) == B && k.size(3) == D && v.sizes() == k.sizes(), "flash_attn_v2: Q/K/V shape mismatch");
+    TORCH_CHECK(H_kv > 0 && H_q > 0 && (H_q % H_kv) == 0, "flash_attn_v2: H_q must be multiple of H_kv");
+    TORCH_CHECK(D == 64 || D == 128, "flash_attn_v2: D must be 64 or 128");
+    TORCH_CHECK((reinterpret_cast<uintptr_t>(q.data_ptr<at::Half>()) & 0xF) == 0 &&
+                (reinterpret_cast<uintptr_t>(k.data_ptr<at::Half>()) & 0xF) == 0 &&
+                (reinterpret_cast<uintptr_t>(v.data_ptr<at::Half>()) & 0xF) == 0,
+                "flash_attn_v2: Q/K/V must be 16B aligned");
+
+    auto out = at::empty_like(q);
+    if (B == 0 || S_q == 0 || S_k == 0) return out.zero_();
+    const float scale = sm_scale.has_value()
+        ? static_cast<float>(sm_scale.value())
+        : (1.0f / std::sqrt(static_cast<float>(D)));
+    c10::cuda::CUDAGuard guard(q.device());
+    cudaStream_t s = at::cuda::getCurrentCUDAStream(q.get_device()).stream();
+    mco::launch_flash_attn_v2(
+        reinterpret_cast<const __half*>(q.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(k.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(v.data_ptr<at::Half>()),
+        reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
+        static_cast<int>(B), static_cast<int>(H_q), static_cast<int>(H_kv),
+        static_cast<int>(S_q), static_cast<int>(S_k), static_cast<int>(D),
+        scale, is_causal, s);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return out;
+}
+
+void paged_kv_cache_update_cuda(const at::Tensor& k_new, const at::Tensor& v_new,
+                                at::Tensor& k_cache, at::Tensor& v_cache,
+                                const at::Tensor& block_table, const at::Tensor& pos_gpu) {
+    TORCH_CHECK(k_new.is_cuda() && v_new.is_cuda() && k_cache.is_cuda() &&
+                v_cache.is_cuda() && block_table.is_cuda() && pos_gpu.is_cuda(),
+                "paged_kv_cache_update: CUDA required");
+    TORCH_CHECK(k_new.device() == v_new.device() && k_new.device() == k_cache.device() &&
+                k_new.device() == v_cache.device() && k_new.device() == block_table.device() &&
+                k_new.device() == pos_gpu.device(),
+                "paged_kv_cache_update: device mismatch");
+    TORCH_CHECK(k_new.scalar_type() == at::kHalf && v_new.scalar_type() == at::kHalf &&
+                k_cache.scalar_type() == at::kHalf && v_cache.scalar_type() == at::kHalf &&
+                block_table.scalar_type() == at::kInt && pos_gpu.scalar_type() == at::kInt,
+                "paged_kv_cache_update: dtype mismatch");
+    TORCH_CHECK(k_new.is_contiguous() && v_new.is_contiguous() && k_cache.is_contiguous() &&
+                v_cache.is_contiguous() && block_table.is_contiguous() && pos_gpu.is_contiguous(),
+                "paged_kv_cache_update: contiguous required");
+    TORCH_CHECK(k_new.dim() == 3 && v_new.sizes() == k_new.sizes() &&
+                k_cache.dim() == 4 && v_cache.sizes() == k_cache.sizes() && block_table.dim() == 2,
+                "paged_kv_cache_update: shape dim mismatch");
+    const int64_t B = k_new.size(0), H_kv = k_new.size(1), D = k_new.size(2);
+    const int64_t num_blocks = k_cache.size(0), block_size = k_cache.size(2);
+    const int64_t max_blocks_per_seq = block_table.size(1);
+    TORCH_CHECK(k_cache.size(1) == H_kv && k_cache.size(3) == D && block_table.size(0) == B &&
+                pos_gpu.numel() == B && block_size > 0,
+                "paged_kv_cache_update: shape mismatch");
+    c10::cuda::CUDAGuard guard(k_new.device());
+    cudaStream_t s = at::cuda::getCurrentCUDAStream(k_new.get_device()).stream();
+    mco::launch_paged_kv_cache_update(
+        reinterpret_cast<const __half*>(k_new.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(v_new.data_ptr<at::Half>()),
+        reinterpret_cast<__half*>(k_cache.data_ptr<at::Half>()),
+        reinterpret_cast<__half*>(v_cache.data_ptr<at::Half>()),
+        block_table.data_ptr<int32_t>(), pos_gpu.data_ptr<int32_t>(),
+        static_cast<int>(B), static_cast<int>(H_kv),
+        static_cast<int>(num_blocks), static_cast<int>(max_blocks_per_seq),
+        static_cast<int>(block_size), static_cast<int>(D), s);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+at::Tensor paged_decode_attn_cuda(const at::Tensor& q,
+                                  const at::Tensor& k_cache,
+                                  const at::Tensor& v_cache,
+                                  const at::Tensor& block_table,
+                                  const at::Tensor& context_lens,
+                                  std::optional<double> sm_scale,
+                                  int64_t num_splits) {
+    TORCH_CHECK(q.is_cuda() && k_cache.is_cuda() && v_cache.is_cuda() &&
+                block_table.is_cuda() && context_lens.is_cuda(),
+                "paged_decode_attn: CUDA required");
+    TORCH_CHECK(q.device() == k_cache.device() && q.device() == v_cache.device() &&
+                q.device() == block_table.device() && q.device() == context_lens.device(),
+                "paged_decode_attn: device mismatch");
+    TORCH_CHECK(q.scalar_type() == at::kHalf && k_cache.scalar_type() == at::kHalf &&
+                v_cache.scalar_type() == at::kHalf && block_table.scalar_type() == at::kInt &&
+                context_lens.scalar_type() == at::kInt,
+                "paged_decode_attn: dtype mismatch");
+    TORCH_CHECK(q.is_contiguous() && k_cache.is_contiguous() && v_cache.is_contiguous() &&
+                block_table.is_contiguous() && context_lens.is_contiguous(),
+                "paged_decode_attn: contiguous required");
+    TORCH_CHECK(q.dim() == 3 && k_cache.dim() == 4 && v_cache.sizes() == k_cache.sizes() &&
+                block_table.dim() == 2,
+                "paged_decode_attn: shape dim mismatch");
+    const int64_t B = q.size(0), H_q = q.size(1), D = q.size(2);
+    const int64_t num_blocks = k_cache.size(0), H_kv = k_cache.size(1), block_size = k_cache.size(2);
+    const int64_t max_blocks_per_seq = block_table.size(1);
+    TORCH_CHECK(k_cache.size(3) == D && (D == 64 || D == 128), "paged_decode_attn: D must be 64 or 128");
+    TORCH_CHECK(H_kv > 0 && H_q > 0 && (H_q % H_kv) == 0, "paged_decode_attn: H_q % H_kv != 0");
+    TORCH_CHECK(block_table.size(0) == B && context_lens.numel() == B && block_size > 0,
+                "paged_decode_attn: batch/context_lens mismatch");
+
+    auto out = at::empty_like(q);
+    if (B == 0) return out;
+    const int max_ctx_cap = static_cast<int>(max_blocks_per_seq * block_size);
+    const int splits = (num_splits > 0)
+        ? static_cast<int>(num_splits)
+        : mco::choose_paged_decode_splits(static_cast<int>(B), static_cast<int>(H_kv), max_ctx_cap);
+    TORCH_CHECK(splits >= 1 && splits <= 128, "paged_decode_attn: num_splits must be in [1, 128]");
+
+    auto f32_opts = q.options().dtype(at::kFloat);
+    auto partial_out = at::empty({B, H_q, splits, D}, f32_opts);
+    auto partial_lse = at::empty({B, H_q, splits}, f32_opts);
+    const float scale = sm_scale.has_value()
+        ? static_cast<float>(sm_scale.value())
+        : (1.0f / std::sqrt(static_cast<float>(D)));
+
+    c10::cuda::CUDAGuard guard(q.device());
+    cudaStream_t s = at::cuda::getCurrentCUDAStream(q.get_device()).stream();
+    mco::launch_paged_decode_attn(
+        reinterpret_cast<const __half*>(q.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(k_cache.data_ptr<at::Half>()),
+        reinterpret_cast<const __half*>(v_cache.data_ptr<at::Half>()),
+        block_table.data_ptr<int32_t>(), context_lens.data_ptr<int32_t>(),
+        reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
+        partial_out.data_ptr<float>(), partial_lse.data_ptr<float>(),
+        static_cast<int>(B), static_cast<int>(H_q), static_cast<int>(H_kv),
+        static_cast<int>(num_blocks), static_cast<int>(max_blocks_per_seq),
+        static_cast<int>(block_size), static_cast<int>(D),
+        splits, scale, s);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return out;
+}
+
 }  // namespace
 
 TORCH_LIBRARY(mini_cuda_ops, m) {
@@ -270,6 +453,9 @@ TORCH_LIBRARY(mini_cuda_ops, m) {
     m.def("fused_rope(Tensor q, Tensor k, Tensor cos_cache, Tensor sin_cache, Tensor positions) -> (Tensor, Tensor)");
     m.def("kv_cache_update(Tensor k_new, Tensor v_new, Tensor(a!) k_cache, Tensor(b!) v_cache, Tensor(c!)? attn_mask, Tensor pos_gpu) -> ()");
     m.def("fused_swiglu(Tensor gate, Tensor up) -> Tensor");
+    m.def("flash_attn_v2(Tensor q, Tensor k, Tensor v, bool is_causal=True, float? sm_scale=None) -> Tensor");
+    m.def("paged_kv_cache_update(Tensor k_new, Tensor v_new, Tensor(a!) k_cache, Tensor(b!) v_cache, Tensor block_table, Tensor pos_gpu) -> ()");
+    m.def("paged_decode_attn(Tensor q, Tensor k_cache, Tensor v_cache, Tensor block_table, Tensor context_lens, float? sm_scale=None, int num_splits=0) -> Tensor");
 }
 
 TORCH_LIBRARY_IMPL(mini_cuda_ops, CUDA, m) {
@@ -283,6 +469,9 @@ TORCH_LIBRARY_IMPL(mini_cuda_ops, CUDA, m) {
     m.impl("fused_rope", &fused_rope_cuda);
     m.impl("kv_cache_update", &kv_cache_update_cuda);
     m.impl("fused_swiglu", &fused_swiglu_cuda);
+    m.impl("flash_attn_v2", &flash_attn_v2_cuda);
+    m.impl("paged_kv_cache_update", &paged_kv_cache_update_cuda);
+    m.impl("paged_decode_attn", &paged_decode_attn_cuda);
 }
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {

@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--output", default="benchmarks/results/e2e_qwen1.5b.json")
     ap.add_argument("--skip-fp16", action="store_true")
     ap.add_argument("--model-dir", default=None)
+    ap.add_argument("--quantize-lm-head", action="store_true")
     args = ap.parse_args()
 
     model_dir = args.model_dir if args.model_dir else snapshot_download(args.model, local_files_only=True)
@@ -40,7 +41,7 @@ def main():
     ppl_ids = tok.encode(PPL_TEXT, add_special_tokens=False)
     print(f"Model: {args.model} | prompt_len={len(prompt_ids)} | ppl_tokens={len(ppl_ids)}")
 
-    modes = ["custom_w4a16_no_graph", "custom_w4a16_cudagraph"]
+    modes = ["custom_w4a16_no_graph", "custom_w4a16_cudagraph", "custom_w4a16_paged_cudagraph"]
     if not args.skip_fp16:
         modes.insert(0, "eager_fp16")
 
@@ -51,7 +52,7 @@ def main():
     for mode in modes:
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
-        runner = Qwen2Runner(model_dir, mode=mode, max_seq_len=512)
+        runner = Qwen2Runner(model_dir, mode=mode, max_seq_len=512, quantize_lm_head=args.quantize_lm_head)
         ppl = runner.eval_ppl(ppl_ids)
         # Warmup generation once before timing
         _, _, _ = runner.generate_greedy(prompt_ids, max_new_tokens=16)

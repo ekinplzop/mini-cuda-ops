@@ -130,8 +130,80 @@ def fused_swiglu(gate: torch.Tensor, up: torch.Tensor) -> torch.Tensor:
     return torch.ops.mini_cuda_ops.fused_swiglu(gate, up)
 
 
+
+
+@torch.library.register_fake("mini_cuda_ops::flash_attn_v2")
+def _flash_attn_v2_fake(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    is_causal: bool = True,
+    sm_scale: Optional[float] = None,
+) -> torch.Tensor:
+    return torch.empty_like(q)
+
+
+@torch.library.register_fake("mini_cuda_ops::paged_kv_cache_update")
+def _paged_kv_cache_update_fake(
+    k_new: torch.Tensor,
+    v_new: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    block_table: torch.Tensor,
+    pos_gpu: torch.Tensor,
+) -> None:
+    return None
+
+
+@torch.library.register_fake("mini_cuda_ops::paged_decode_attn")
+def _paged_decode_attn_fake(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    block_table: torch.Tensor,
+    context_lens: torch.Tensor,
+    sm_scale: Optional[float] = None,
+    num_splits: int = 0,
+) -> torch.Tensor:
+    return torch.empty_like(q)
+
+
+def flash_attn_v2(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    is_causal: bool = True,
+    sm_scale: Optional[float] = None,
+) -> torch.Tensor:
+    return torch.ops.mini_cuda_ops.flash_attn_v2(q, k, v, is_causal, sm_scale)
+
+
+def paged_kv_cache_update(
+    k_new: torch.Tensor,
+    v_new: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    block_table: torch.Tensor,
+    pos_gpu: torch.Tensor,
+) -> None:
+    torch.ops.mini_cuda_ops.paged_kv_cache_update(k_new, v_new, k_cache, v_cache, block_table, pos_gpu)
+
+
+def paged_decode_attn(
+    q: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    block_table: torch.Tensor,
+    context_lens: torch.Tensor,
+    sm_scale: Optional[float] = None,
+    num_splits: int = 0,
+) -> torch.Tensor:
+    return torch.ops.mini_cuda_ops.paged_decode_attn(q, k_cache, v_cache, block_table, context_lens, sm_scale, num_splits)
+
+
 __all__ = [
     "smoke_add", "hgemm",
     "w4a16_pack", "w4a16_dequant", "w4a16_gemv",
     "rms_norm", "fused_add_rms_norm", "fused_rope", "kv_cache_update", "fused_swiglu",
+    "flash_attn_v2", "paged_kv_cache_update", "paged_decode_attn",
 ]

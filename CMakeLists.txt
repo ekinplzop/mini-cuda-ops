@@ -34,6 +34,8 @@ add_library(mco_core STATIC
     csrc/fused/rmsnorm.cu
     csrc/fused/rope.cu
     csrc/fused/swiglu.cu
+    csrc/attention/flash_attn_v2.cu
+    csrc/attention/paged_decode_attn.cu
 )
 
 target_include_directories(mco_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

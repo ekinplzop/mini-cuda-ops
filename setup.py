@@ -31,6 +31,8 @@ setup(
                 "csrc/fused/rmsnorm.cu",
                 "csrc/fused/rope.cu",
                 "csrc/fused/swiglu.cu",
+                "csrc/attention/flash_attn_v2.cu",
+                "csrc/attention/paged_decode_attn.cu",
                 "csrc/bindings/torch_ops.cpp",
             ],
             include_dirs=[str(ROOT / "include")],

@@ -8,8 +8,8 @@ Built as Project 2 alongside `mini-infer` (pure C++20 CPU LLM inference engine) 
 
 - **Phase 0**: WSL2 Ubuntu 24.04 + CUDA 12.8 + PyTorch `cu128` + Triton + `ncu` baseline, repo scaffold, STREAM bandwidth benchmark, smoke CUDA/Triton/CUDAGraph gates.
 - **Phase 1**: FP16/BF16 Tensor Core HGEMM 6-step ladder (`v0_naive` -> `v5_mma_sync`), cuBLAS parity & `ncu` Roofline attribution.
-- **Phase 2**: W4A16 group-wise quantized GEMV + Fused RMSNorm/RoPE/SwiGLU (CUDA + Triton) + PyTorch Custom Op + CUDA Graph on `Qwen2.5-7B-Instruct` (W4A16) & `Qwen2.5-1.5B-Instruct` (CPU vs GPU cross-check).
-- **Phase 3**: FlashAttention-2 (CUDA + Triton, GQA + Causal) + GQA Paged KV Decode Attention (Split-KV / FlashDecoding).
+- **Phase 2**: ✅ W4A16 group-wise quantized GEMV (`630.28 GB/s`, `79.5%` measured ceiling, `82.8%` `ncu` DRAM, `3.34×` vs FP16, outlier-safe `0x5000` shift, range-preserving `Q4_0` scale) + Fused RMSNorm/RoPE/SwiGLU (CUDA + Triton) + PyTorch Custom Op + CUDA Graph (`303–319 tok/s` on `Qwen2.5-1.5B-Instruct`, PPL `+9.14%`).
+- **Phase 3**: ✅ FlashAttention-2 (CUDA PTX `mma.sync` `70.3–75.7 TFLOPS` / Triton `76.0–83.1 TFLOPS`, `O(N)` VRAM `28 MiB` at `seq=4096`) + GQA Paged Split-KV FlashDecoding (`10.95×` vs `SDPA+repeat` at `B=8, ctx=8192`, `469.7 GB/s`) + Full-Stack `Qwen2.5-1.5B-Instruct` (`443–465 tok/s`, **`5.37×`** vs Eager FP16, **`13.0–13.6×`** vs `mini-infer` CPU, PPL **`+8.93%`**).
 - **Phase 4 (Optional)**: Blackwell `sm_120` native FP8 (`e4m3`) comparison & small-batch W4A16 Tensor Core GEMM.
 
 ## Quick Commands
