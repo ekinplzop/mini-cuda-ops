@@ -1,0 +1,23 @@
+{
+  "device": {
+    "name": "NVIDIA GeForce RTX 5070 Ti",
+    "compute_capability": "sm_120",
+    "sm_count": 70,
+    "vram_bytes": 17094475776,
+    "l2_cache_bytes": 50331648,
+    "mem_clock_khz": 14001000,
+    "mem_bus_width_bits": 256,
+    "theoretical_bw_gbs": 896.064
+  },
+  "config": {
+    "buffer_bytes": 268435456,
+    "warmup": 10,
+    "iters": 50,
+    "flush_l2": true
+  },
+  "results": {
+    "cuda_memcpy_d2d": {"median_ms": 0.70176, "min_ms": 0.699712, "p95_ms": 0.915776, "bw_gbs": 765.035, "pct_peak": 85.3773},
+    "copy_float4": {"median_ms": 0.728224, "min_ms": 0.72224, "p95_ms": 0.93216, "bw_gbs": 737.233, "pct_peak": 82.2746},
+    "read_only_float4": {"median_ms": 0.338752, "min_ms": 0.335168, "p95_ms": 0.349728, "bw_gbs": 792.425, "pct_peak": 88.4339}
+  }
+}

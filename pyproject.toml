@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=64", "wheel", "torch", "ninja"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mini-cuda-ops"
+version = "0.1.0"
+description = "CUDA C++ & Triton LLM core kernels targeting RTX 5070 Ti (sm_120)"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["python"]
