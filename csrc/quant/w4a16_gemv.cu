@@ -7,7 +7,8 @@
 namespace mco {
 namespace {
 
-__device__ __forceinline__ void unpack_word_fast(uint32_t w, __half2 (&out)[4]) {
+// Unpacks 8 interleaved INT4 nibbles to exact (q - 8) / 32.0f in FP16 (compensated by scale * 32.0f in FP32).
+__device__ __forceinline__ void unpack_word_gemv_div32(uint32_t w, __half2 (&out)[4]) {
     constexpr uint32_t kMask = 0x000F000Fu;
     constexpr uint32_t kMagic = 0x50005000u;  // 32.0 in both FP16 lanes (1 ULP = 1/32)
     const __half2 bias = __halves2half2(__ushort_as_half(0x5008), __ushort_as_half(0x5008));  // 32.25
@@ -64,7 +65,7 @@ __global__ void w4a16_gemv_kernel(const __half* __restrict__ X,
         __half2 wh[4][4];
         #pragma unroll
         for (int i = 0; i < 4; ++i) {
-            unpack_word_fast(words[i], wh[i]);
+            unpack_word_gemv_div32(words[i], wh[i]);
         }
 
         const size_t x_col = static_cast<size_t>(kv) * 32;
@@ -132,6 +133,8 @@ template <int M_STATIC>
 void dispatch_w4a16_warps(const __half* x, const uint32_t* qw, const __half* s, const __half* b,
                           __half* y, int M, int N, int K, cudaStream_t stream) {
     constexpr int kBlock = 128;  // 4 warps
+    // N < 1024: 1 CTA (4 warps) collaborates along K for each output row n = blockIdx.x (WARPS_PER_ROW = 4).
+    // N >= 1024: each warp independently computes one output row n = blockIdx.x * 4 + warp_id (WARPS_PER_ROW = 1).
     if (N < 1024) {
         dim3 grid(static_cast<unsigned int>(N));
         w4a16_gemv_kernel<M_STATIC, 4><<<grid, kBlock, 0, stream>>>(

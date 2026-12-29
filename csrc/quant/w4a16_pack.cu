@@ -13,11 +13,11 @@ __device__ __forceinline__ uint32_t pack_interleaved_8(const uint32_t q[8]) {
            (q[1] << 16) | (q[3] << 20) | (q[5] << 24) | (q[7] << 28);
 }
 
-__device__ __forceinline__ void unpack_word_fast(uint32_t w, __half2 (&out)[4]) {
+// Unpacks 8 interleaved INT4 nibbles to exact (q - 8) in FP16 (multiplied directly by group scale).
+__device__ __forceinline__ void unpack_word_dequant(uint32_t w, __half2 (&out)[4]) {
     constexpr uint32_t kMask = 0x000F000Fu;
     constexpr uint32_t kMagic = 0x64006400u;
-    constexpr uint32_t kBias = 0x64086408u;  // 1024.0 + 8.0 in both FP16 lanes
-    const __half2 bias = __halves2half2(__ushort_as_half(0x6408), __ushort_as_half(0x6408));
+    const __half2 bias = __halves2half2(__ushort_as_half(0x6408), __ushort_as_half(0x6408));  // 1024.0 + 8.0
     uint32_t u0 = (w & kMask) | kMagic;
     uint32_t u1 = ((w >> 4) & kMask) | kMagic;
     uint32_t u2 = ((w >> 8) & kMask) | kMagic;
@@ -26,7 +26,6 @@ __device__ __forceinline__ void unpack_word_fast(uint32_t w, __half2 (&out)[4]) 
     out[1] = __hsub2(*reinterpret_cast<const __half2*>(&u1), bias);
     out[2] = __hsub2(*reinterpret_cast<const __half2*>(&u2), bias);
     out[3] = __hsub2(*reinterpret_cast<const __half2*>(&u3), bias);
-    (void)kBias;
 }
 
 // 1 warp (32 threads) per (row n, group g) where group_size = 128 (4 weights/thread).
@@ -114,7 +113,7 @@ __global__ void w4a16_dequant_kernel(const uint4* __restrict__ qweight,
     #pragma unroll
     for (int i = 0; i < 4; ++i) {
         __half2 h[4];
-        unpack_word_fast(words[i], h);
+        unpack_word_dequant(words[i], h);
         h[0] = __hmul2(h[0], s2);
         h[1] = __hmul2(h[1], s2);
         h[2] = __hmul2(h[2], s2);

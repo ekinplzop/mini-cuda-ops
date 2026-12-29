@@ -1,3 +1,5 @@
+# Headless CUDA 12.8 compilation gate targeting Blackwell sm_120 (GitHub-hosted runners have no GPU).
+# The 146-case runtime, parity, opcheck, and CUDAGraph pytest suite runs locally on RTX 5070 Ti.
 name: CUDA Build Check (sm_120)
 
 on:
