@@ -26,7 +26,7 @@ void launch_fused_add_rms_norm(const __half* x,
 
 // Out-of-place (q_out != q_in) or in-place (q_out == q_in) NeoX half-split RoPE
 // for q[num_tokens, num_q_heads, head_dim] and k[num_tokens, num_kv_heads, head_dim].
-// cos/sin are FP32 [max_seq, head_dim/2]. Out-of-bounds positions (< 0 or >= max_seq) are skipped.
+// cos/sin are FP32 [max_seq, head_dim/2]. Out-of-bounds positions (< 0 or >= max_seq) deterministically copy input to output (identity).
 void launch_fused_rope(const __half* q_in,
                        const __half* k_in,
                        __half* q_out,

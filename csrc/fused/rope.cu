@@ -24,10 +24,7 @@ __global__ void fused_rope_kernel(const __half* q_in,
     const int h_idx = blockIdx.y;
     const int half_d = head_dim >> 1;
     const int pos = positions[tok];
-    if (pos < 0 || pos >= max_seq) return;
-
-    const float* c_row = cos_cache + static_cast<size_t>(pos) * half_d;
-    const float* s_row = sin_cache + static_cast<size_t>(pos) * half_d;
+    const bool valid_pos = (pos >= 0 && pos < max_seq);
 
     const __half* src = nullptr;
     __half* dst = nullptr;
@@ -42,6 +39,16 @@ __global__ void fused_rope_kernel(const __half* q_in,
         src = k_in + off;
         dst = k_out + off;
     }
+
+    if (!valid_pos) {
+        for (int d = threadIdx.x; d < head_dim; d += blockDim.x) {
+            dst[d] = src[d];
+        }
+        return;
+    }
+
+    const float* c_row = cos_cache + static_cast<size_t>(pos) * half_d;
+    const float* s_row = sin_cache + static_cast<size_t>(pos) * half_d;
 
     for (int d = threadIdx.x; d < half_d; d += blockDim.x) {
         const float x0 = __half2float(src[d]);

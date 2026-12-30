@@ -48,6 +48,8 @@ class Qwen2Runner:
         quantize_lm_head: bool = False,
         paged_num_splits: int = 0,
     ) -> None:
+        if not torch.cuda.is_available():
+            raise RuntimeError("Qwen2Runner requires CUDA")
         assert mode in (
             "eager_fp16",
             "custom_w4a16_no_graph",
@@ -348,6 +350,8 @@ class Qwen2Runner:
 
     @torch.inference_mode()
     def generate_greedy(self, prompt_ids: List[int], max_new_tokens: int = 64):
+        if not prompt_ids:
+            raise ValueError("prompt_ids must contain at least one token")
         if max_new_tokens <= 0:
             return [], 0.0, 0.0
         if len(prompt_ids) + max_new_tokens > self.max_seq_len:

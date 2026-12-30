@@ -7,11 +7,11 @@
 namespace mco {
 namespace {
 
-// Unpacks 8 interleaved INT4 nibbles to exact (q - 8) / 32.0f in FP16 (compensated by scale * 32.0f in FP32).
-__device__ __forceinline__ void unpack_word_gemv_div32(uint32_t w, __half2 (&out)[4]) {
+// Unpacks 8 interleaved INT4 nibbles to exact (q - 8) / 128.0f in FP16 (compensated by scale * 128.0f in FP32).
+__device__ __forceinline__ void unpack_word_gemv_div128(uint32_t w, __half2 (&out)[4]) {
     constexpr uint32_t kMask = 0x000F000Fu;
-    constexpr uint32_t kMagic = 0x50005000u;  // 32.0 in both FP16 lanes (1 ULP = 1/32)
-    const __half2 bias = __halves2half2(__ushort_as_half(0x5008), __ushort_as_half(0x5008));  // 32.25
+    constexpr uint32_t kMagic = 0x48004800u;  // 8.0 in both FP16 lanes (1 ULP = 1/128)
+    const __half2 bias = __halves2half2(__ushort_as_half(0x4808), __ushort_as_half(0x4808));  // 8.0625
     uint32_t u0 = (w & kMask) | kMagic;
     uint32_t u1 = ((w >> 4) & kMask) | kMagic;
     uint32_t u2 = ((w >> 8) & kMask) | kMagic;
@@ -24,8 +24,9 @@ __device__ __forceinline__ void unpack_word_gemv_div32(uint32_t w, __half2 (&out
 
 // Fast FP16x2 SIMD GEMV using __hfma2 per 32-element uint4 chunk, then FP32 group scaling.
 // Eliminates the SIMT FP32 conversion bottleneck exposed by ncu (SM% > DRAM%).
-// Note: weights are unpacked as exact (q - 8) / 32.0f in [-0.25, +0.21875] (2^-5 shift)
-// and compensated via scale * 32.0f in FP32, preventing FP16 overflow on real LLM outlier activations up to |x| = 65504.
+// Note: weights are unpacked as exact (q - 8) / 128.0f in [-0.0625, +0.0546875] (2^-7 shift)
+// and compensated via scale * 128.0f in FP32, keeping even a full 16-term same-sign FP16_MAX microblock
+// (16 * 8 / 128 * 65504 = 65504) strictly finite in __half2 without extra instructions or registers.
 template <int M_STATIC, int WARPS_PER_ROW>
 __global__ void w4a16_gemv_kernel(const __half* __restrict__ X,
                                   const uint4* __restrict__ QW,
@@ -59,13 +60,13 @@ __global__ void w4a16_gemv_kernel(const __half* __restrict__ X,
     #pragma unroll 4
     for (int kv = k_start; kv < k_vec4; kv += k_stride) {
         const uint4 qw = __ldg(qw_row + kv);
-        const float scale = __half2float(__ldg(s_row + (kv >> 2))) * 32.0f;
+        const float scale = __half2float(__ldg(s_row + (kv >> 2))) * 128.0f;
         const uint32_t words[4] = {qw.x, qw.y, qw.z, qw.w};
 
         __half2 wh[4][4];
         #pragma unroll
         for (int i = 0; i < 4; ++i) {
-            unpack_word_gemv_div32(words[i], wh[i]);
+            unpack_word_gemv_div128(words[i], wh[i]);
         }
 
         const size_t x_col = static_cast<size_t>(kv) * 32;

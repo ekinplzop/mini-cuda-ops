@@ -33,14 +33,14 @@ __global__ void w4a16_pack_kernel(const __half* __restrict__ weight,
                                   uint32_t* __restrict__ qweight,
                                   __half* __restrict__ scales,
                                   int N, int K) {
-    const int num_groups = K / kW4A16GroupSize;
-    const int warp_global = (static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+    const int64_t num_groups = K / kW4A16GroupSize;
+    const int64_t warp_global = (static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
     const int lane = threadIdx.x & 31;
-    const int total_groups = N * num_groups;
+    const int64_t total_groups = static_cast<int64_t>(N) * num_groups;
     if (warp_global >= total_groups) return;
 
-    const int n = warp_global / num_groups;
-    const int g = warp_global % num_groups;
+    const int64_t n = warp_global / num_groups;
+    const int64_t g = warp_global % num_groups;
     const size_t k_base = static_cast<size_t>(g) * kW4A16GroupSize;
     const __half* w_row = weight + static_cast<size_t>(n) * K + k_base;
 
@@ -132,7 +132,7 @@ __global__ void w4a16_dequant_kernel(const uint4* __restrict__ qweight,
 void launch_w4a16_pack(const __half* weight, uint32_t* qweight, __half* scales,
                        int N, int K, cudaStream_t stream) {
     if (N <= 0 || K <= 0) return;
-    const int total_warps = N * (K / kW4A16GroupSize);
+    const int64_t total_warps = static_cast<int64_t>(N) * (K / kW4A16GroupSize);
     constexpr int kWarpsPerBlock = 4;
     const int grid = static_cast<int>(ceil_div(total_warps, kWarpsPerBlock));
     w4a16_pack_kernel<<<grid, kWarpsPerBlock * 32, 0, stream>>>(weight, qweight, scales, N, K);

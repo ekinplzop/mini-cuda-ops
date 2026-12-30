@@ -144,15 +144,15 @@ All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid 
 
 | Case | W4 ms | FP16 ms | Speedup | W4 GB/s (Event) | % Meas `792.42` | % Peak `896.06` | Rel L2 | Pass |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `qwen1.5b_qo_m1` | `0.0065` | `0.0167` | `2.58×` | `189.15` | `23.9%` | `21.1%` | `6.03e-04` | PASS |
-| `qwen1.5b_mlp_m1` | `0.0147` | `0.0577` | **`3.93×`** | `485.62` | `61.3%` | `54.2%` | `5.98e-04` | PASS |
-| `qwen7b_kv_m1` | `0.0065` | `0.0126` | `1.95×` | `147.64` | `18.6%` | `16.5%` | `6.39e-04` | PASS |
-| `qwen7b_qo_m1` | `0.0208` | `0.0577` | `2.77×` | `319.11` | `40.3%` | `35.6%` | `6.01e-04` | PASS |
-| **`qwen7b_mlp_m1`** | **`0.0556`** | **`0.1857`** | **`3.34×`** | **`630.28`** | **`79.5%`** | **`70.3%`** | **`6.06e-04`** | **PASS** |
-| `qwen7b_qo_m4` | `0.0351` | `0.0413` | `1.17×` | `190.14` | `24.0%` | `21.2%` | `6.02e-04` | PASS |
-| `qwen7b_mlp_m4` | `0.1048` | `0.1877` | `1.79×` | `335.87` | `42.4%` | `37.5%` | `5.97e-04` | PASS |
-| `qwen7b_qo_m8` | `0.0536` | `0.0413` | `0.77×` | `125.78` | `15.9%` | `14.0%` | `6.01e-04` | PASS |
-| `qwen7b_mlp_m8` | `0.1969` | `0.1879` | `0.95×` | `179.60` | `22.7%` | `20.0%` | `6.02e-04` | PASS |
+| `qwen1.5b_qo_m1` | `0.0082` | `0.0184` | **`2.25×`** | `149.84` | `18.9%` | `16.7%` | `6.03e-04` | PASS |
+| `qwen1.5b_mlp_m1` | `0.0164` | `0.0573` | **`3.50×`** | `435.26` | `54.9%` | `48.6%` | `5.98e-04` | PASS |
+| `qwen7b_kv_m1` | `0.0061` | `0.0123` | **`2.01×`** | `156.15` | `19.7%` | `17.4%` | `6.40e-04` | PASS |
+| `qwen7b_qo_m1` | `0.0225` | `0.0573` | **`2.55×`** | `295.06` | `37.2%` | `32.9%` | `6.01e-04` | PASS |
+| `qwen7b_mlp_m1` | `0.0572` | `0.1853` | **`3.24×`** | `612.31` | `77.3%` | `68.3%` | `6.06e-04` | PASS |
+| `qwen7b_qo_m4` | `0.0348` | `0.0409` | **`1.18×`** | `192.06` | `24.2%` | `21.4%` | `6.02e-04` | PASS |
+| `qwen7b_mlp_m4` | `0.1044` | `0.1884` | **`1.80×`** | `337.00` | `42.5%` | `37.6%` | `5.97e-04` | PASS |
+| `qwen7b_qo_m8` | `0.0553` | `0.0409` | **`0.74×`** | `121.92` | `15.4%` | `13.6%` | `6.01e-04` | PASS |
+| `qwen7b_mlp_m8` | `0.1976` | `0.1886` | **`0.95×`** | `179.01` | `22.6%` | `20.0%` | `6.02e-04` | PASS |
 
 *(The `~3 µs` gap between `cudaEvent` `55.6 µs` and `ncu` kernel duration `52.54 µs` accounts for WSL2 host launch overhead; actual on-GPU hardware bandwidth on `qwen7b_mlp_m1` is `~666 GB/s = 84.0%` of the measured `792.42 GB/s` ceiling. For `M >= 8`, Phase 4 can add a Tensor Core W4A16 GEMM path.)*
 
@@ -179,7 +179,7 @@ All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid 
 
 All **7/7 Phase 2 Audit Report items** were implemented and verified:
 
-- **P0-1 (`w4a16_gemv.cu`)**: Shifted magic bias from `0x6400/0x6408` to **`0x5000/0x5008`** (`(q-8)/32.0`) with `scale * 32.0f` in FP32 — eliminates FP16 accumulation overflow on outlier activations up to `|x| = 65504` with **zero extra instructions/registers** (verified `9000.0` & `50000.0` regression tests and unchanged `qwen7b_mlp_m1 = 630.28 GB/s / 79.5%` measured ceiling, `3.34×` vs FP16).
+- **P0-1 (`w4a16_gemv.cu`)**: Shifted magic bias from `0x6400/0x6408` to `0x5000/0x5008` (`/32`), then refined in final cross-audit to **`0x4800/0x4808`** (`unpack_word_gemv_div128`, exact `(q-8)/128.0`) with `scale * 128.0f` in FP32 — keeps even a full 16-term same-sign `FP16_MAX = 65504` microblock strictly finite in `__half2` with **zero extra instructions/registers** (verified `9000.0`, `50000.0`, and full `16`/`32`-element `FP16_MAX` microblock regression tests; `qwen7b_mlp_m1 = 612.31 GB/s / 77.3%` measured ceiling, `3.24×` vs FP16 under fresh WSL2 run).
 - **P0-2 (`rope.cu`, `torch_ops.cpp`, `qwen2_runner.py`)**: Full device/shape/dtype/`attn_mask` checks, `0 <= pos < max_seq` bounds guards in both `fused_rope` and `kv_cache_update`, length checks in `Qwen2Runner`, and `kv_cache_update` added to `test_phase2_opcheck`.
 - **P1-1 (`qwen2_runner.py`)**: Enabled `use_custom_hgemm=True` in `W4A16Linear` so Prefill runs Phase 1 `hgemm(version=5)`. Verified end-to-end on `Qwen2.5-7B-Instruct (W4A16)` in Section 3.3b below.
 - **P1-2 (`w4a16_pack.cu`)**: Switched to asymmetric range-preserving scale `max(w_max / 7, -w_min / 8)` with `1.0e-7f` FP16-safe floor (matching `mini-infer` `Q4_0`), cutting `Qwen2.5-1.5B` bilingual PPL delta from **`+20.35%` -> `+9.14%`** (virtually identical to `mini-infer`'s **`+8.88%`**!).
@@ -240,6 +240,8 @@ Hand-written PTX Tensor Core `mma.sync.m16n8k16` + `ldmatrix.x4{.trans}` + **zer
 | `8` | `4096` | `1577.28` | `97.41` | **`160.03`** | **`9.86×`** | `0.61×` | `420.1` |
 | `8` | `8192` | `3127.62` | `177.47` | **`279.87`** | **`11.18×`** | `0.63×` | `480.0` |
 
+*(Note: `Eff BW (GB/s)` above is **logical KV effective bandwidth** — a lower-bound byte model covering K/V + Q/O traffic and excluding split workspace, page-table, and reduction traffic. Hardware `ncu` DRAM throughput is reported separately as `40.23%` for the profiled `B=1, ctx=4096` kernel.)*
+
 ### 3.3 Full-Stack End-to-End `Qwen2.5-1.5B-Instruct` (`benchmarks/results/e2e_qwen1.5b.json`)
 
 | Engine / Mode | Decode (`tok/s`) | 63-Step (ms) | Peak / Gen-Only VRAM | Bilingual PPL | vs `eager_fp16` | vs `mini-infer` CPU |
@@ -267,4 +269,15 @@ Hand-written PTX Tensor Core `mma.sync.m16n8k16` + `ldmatrix.x4{.trans}` + **zer
 
 ### 3.4 Phase 3 Verification Gates
 
-- `pytest -q` (full Phase 0 + 1 + 2 + 3 suite): **146/146 PASSED** (`37.55s`), including `flash_attn_v2` (CUDA & Triton, `D in {64,128}`, causal/non-causal, MHA/GQA, `sq > sk` all-masked rows), `paged_decode_attn` (shuffled block table, variable `context_lens`, `ctx_len=0`, `num_splits in {1,4,16}`, QK-bias outlier `300.0`, unaligned `q` slice), `triton_flash_attn_v2` `CUDAGraph` capture/replay, and `torch.library.opcheck` on all custom ops.
+- `pytest -v` (full Phase 0 + 1 + 2 + 3 suite + final cross-audit regression tests): **148/148 PASSED** (`41.34s`, plus `torch.compile(fullgraph=True)` check on mutable ops), including `flash_attn_v2` (CUDA & Triton, `D in {64,128}`, causal/non-causal, MHA/GQA, `sq > sk` all-masked rows), `paged_decode_attn` (shuffled block table, variable `context_lens`, `ctx_len=0`, `num_splits in {1,4,16}`, QK-bias outlier `300.0`, unaligned `q` slice), `triton_flash_attn_v2` `CUDAGraph` capture/replay, and `torch.library.opcheck` on all custom ops.
+
+---
+
+## 4. Final Cross-Audit Closure (RTX 5070 Ti Verified)
+
+- **P0-1 (`w4a16_gemv.cu`)**: Magic-bias shifted `/32 → /128` (`0x48004800u / 0x4808`, `unpack_word_gemv_div128`, FP32 `scale * 128.0f`); verified with `16` and `32` consecutive `FP16_MAX = 65504` activations (`rel_l2 < 1e-2`, finite) and full `bench_w4a16` (`benchmarks/results/w4a16_gemv.json`).
+- **P0-2 (`rope.cu`, `fused.cuh`, `triton_ops/rope.py`)**: Out-of-bounds `positions` (`< 0` or `>= max_seq`) deterministically copy input to output (identity) instead of leaving `empty_like` uninitialized; test upgraded to `torch.equal` value assertions.
+- **P0-3 (`triton_ops/{rope,rmsnorm,swiglu}.py`)**: Added full CUDA, same-device, dtype, contiguous, shape, and length validation plus `with torch.cuda.device(...)` contexts; added `test_triton_phase2_input_validation`.
+- **P1-1 (`__init__.py`)**: Added `torch._check(...)` guards to `_kv_cache_update_fake` and `_paged_kv_cache_update_fake`; verified both `torch.library.opcheck` and `torch.compile(fullgraph=True)` on PyTorch `2.11.0+cu128` (schema `Tensor(a!)` tracks mutation).
+- **P1-2 & P2-4 (`torch_ops.cpp`, `w4a16_pack.cu`, `hgemm_v5_mma_sync.cu`)**: Unified `checked_i32` across all C++ bindings, promoted `w4a16_pack` group counts to `int64_t`, and guarded `hgemm_v5` `grid_m * grid_n` against 32-bit overflow.
+- **P1-3, P2-2, P2-3 (`README.md`, `docs/roofline_report.md`, `qwen2_runner.py`)**: Clarified CI (headless `sm_120` compile) vs local RTX 5070 Ti `pytest`/`opcheck`, logical KV effective bandwidth, estimated E2E 7B weight bandwidth, `0-extra-SMEM` definition, and added CUDA/empty-`prompt_ids` guards to `Qwen2Runner`.

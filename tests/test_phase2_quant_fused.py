@@ -218,11 +218,12 @@ def test_rope_and_kv_cache_oob_positions() -> None:
     cos_c = torch.ones(16, 32, device="cuda", dtype=torch.float32)
     sin_c = torch.zeros(16, 32, device="cuda", dtype=torch.float32)
     pos_oob = torch.tensor([-1, 16], device="cuda", dtype=torch.int32)
+    q0, k0 = q.clone(), k.clone()
     qc, kc = mini_cuda_ops.fused_rope(q, k, cos_c, sin_c, pos_oob)
     qt, kt = triton_fused_rope(q, k, cos_c, sin_c, pos_oob)
     torch.cuda.synchronize()
-    assert qc.shape == q.shape and kc.shape == k.shape
-    assert qt.shape == q.shape and kt.shape == k.shape
+    assert torch.equal(qc, q0) and torch.equal(kc, k0)
+    assert torch.equal(qt, q0) and torch.equal(kt, k0)
 
     k_cache = torch.zeros(1, 2, 16, 64, device="cuda", dtype=torch.float16)
     v_cache = torch.zeros(1, 2, 16, 64, device="cuda", dtype=torch.float16)
@@ -234,3 +235,52 @@ def test_rope_and_kv_cache_oob_positions() -> None:
         mini_cuda_ops.kv_cache_update(kn, vn, k_cache, v_cache, mask, pg)
     torch.cuda.synchronize()
     assert (k_cache == 0).all() and (v_cache == 0).all() and (mask == -1e4).all()
+
+
+def test_w4a16_gemv_full_microblock_outlier() -> None:
+    w = torch.full((128, 128), -0.014, device="cuda", dtype=torch.float16)
+    qw, scales = mini_cuda_ops.w4a16_pack(w)
+    w_dq = mini_cuda_ops.w4a16_dequant(qw, scales)
+
+    # Fill all 16 lanes of a microblock (and 32 consecutive elements) with FP16_MAX
+    for count in (16, 32):
+        x = torch.zeros(1, 128, device="cuda", dtype=torch.float16)
+        x[0, :count] = torch.finfo(torch.float16).max
+        y = mini_cuda_ops.w4a16_gemv(x, qw, scales)
+        ref = torch.matmul(x.float(), w_dq.float().t()).half()
+        assert torch.isfinite(ref).all()
+        assert torch.isfinite(y).all(), f"Non-finite output for count={count} FP16_MAX microblock"
+        assert _rel_l2(y, ref) < 1e-2, f"rel_l2={_rel_l2(y, ref):.3e} for count={count}"
+
+
+def test_triton_phase2_input_validation() -> None:
+    q = torch.randn(4, 8, 64, device="cuda", dtype=torch.float16)
+    k = torch.randn(4, 2, 64, device="cuda", dtype=torch.float16)
+    cos_c = torch.ones(16, 32, device="cuda", dtype=torch.float32)
+    sin_c = torch.zeros(16, 32, device="cuda", dtype=torch.float32)
+    pos_ok = torch.tensor([0, 1, 2, 3], device="cuda", dtype=torch.int32)
+    pos_short = torch.tensor([0, 1], device="cuda", dtype=torch.int32)
+
+    with pytest.raises(ValueError):
+        triton_fused_rope(q, k, cos_c, sin_c, pos_short)
+    with pytest.raises(ValueError):
+        triton_fused_rope(q, k, cos_c[:, :16].contiguous(), sin_c[:, :16].contiguous(), pos_ok)
+    with pytest.raises(ValueError):
+        triton_fused_rope(q, k, cos_c, sin_c, pos_ok.to(torch.int64))
+    with pytest.raises(ValueError):
+        triton_fused_rope(q.transpose(0, 1), k.transpose(0, 1), cos_c, sin_c, pos_ok)
+
+    x = torch.randn(2, 128, device="cuda", dtype=torch.float16)
+    w_ok = torch.ones(128, device="cuda", dtype=torch.float16)
+    w_short = torch.ones(64, device="cuda", dtype=torch.float16)
+    r_short = torch.ones(2, 64, device="cuda", dtype=torch.float16)
+    with pytest.raises(ValueError):
+        triton_rms_norm(x, w_short)
+    with pytest.raises(ValueError):
+        triton_rms_norm(x.float(), w_ok)
+    with pytest.raises(ValueError):
+        triton_fused_add_rms_norm(x, r_short, w_ok)
+    with pytest.raises(ValueError):
+        triton_fused_swiglu(x, r_short)
+    with pytest.raises(ValueError):
+        triton_fused_swiglu(x.float(), x.float())

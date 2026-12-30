@@ -358,9 +358,11 @@ void launch_v5_impl(const T* A, const T* B, T* C, int M, int N, int K, cudaStrea
             }
         }
     }
-    const int grid_m = static_cast<int>(ceil_div(M, BM));
-    const int grid_n = static_cast<int>(ceil_div(N, BN));
-    dim3 grid(static_cast<unsigned int>(grid_m * grid_n));
+    const int64_t grid_m = static_cast<int64_t>(ceil_div(M, BM));
+    const int64_t grid_n = static_cast<int64_t>(ceil_div(N, BN));
+    const int64_t grid_total = grid_m * grid_n;
+    if (grid_total > static_cast<int64_t>(0xFFFFFFFFu)) return;
+    dim3 grid(static_cast<unsigned int>(grid_total));
     dim3 block(WARPS_M * WARPS_N * 32);
     hgemm_v5_mma_sync_kernel<T, BM, BN, BK, WARPS_M, WARPS_N, STAGES>
         <<<grid, block, smem_bytes, stream>>>(A, B, C, M, N, K);

@@ -1,4 +1,4 @@
-"""Triton Fused SwiGLU kernel."""
+"""Triton Fused SwiGLU kernel (validated inputs)."""
 
 import torch
 import triton
@@ -17,6 +17,12 @@ def _fused_swiglu_kernel(gate_ptr, up_ptr, out_ptr, n_elements, BLOCK_SIZE: tl.c
 
 
 def triton_fused_swiglu(gate: torch.Tensor, up: torch.Tensor, block_size: int = 1024) -> torch.Tensor:
+    if not (gate.is_cuda and up.is_cuda):
+        raise ValueError("triton_fused_swiglu: inputs must be CUDA tensors")
+    if gate.device != up.device:
+        raise ValueError("triton_fused_swiglu: device mismatch")
+    if gate.dtype != torch.float16 or up.dtype != torch.float16:
+        raise ValueError("triton_fused_swiglu: float16 required")
     if not (gate.is_contiguous() and up.is_contiguous()):
         raise ValueError("triton_fused_swiglu: inputs must be contiguous")
     if gate.shape != up.shape:
@@ -25,5 +31,6 @@ def triton_fused_swiglu(gate: torch.Tensor, up: torch.Tensor, block_size: int = 
     n = gate.numel()
     if n == 0:
         return out
-    _fused_swiglu_kernel[(triton.cdiv(n, block_size),)](gate, up, out, n, BLOCK_SIZE=block_size)
+    with torch.cuda.device(gate.device):
+        _fused_swiglu_kernel[(triton.cdiv(n, block_size),)](gate, up, out, n, BLOCK_SIZE=block_size)
     return out

@@ -18,6 +18,11 @@
 
 namespace {
 
+inline int checked_i32(int64_t x, const char* name) {
+    TORCH_CHECK(x >= 0 && x <= std::numeric_limits<int>::max(), name, " exceeds INT32_MAX");
+    return static_cast<int>(x);
+}
+
 at::Tensor smoke_add_cuda(const at::Tensor& a, const at::Tensor& b) {
     TORCH_CHECK(a.is_cuda() && b.is_cuda(), "smoke_add: inputs must be CUDA tensors");
     TORCH_CHECK(a.device() == b.device(), "smoke_add: inputs must be on the same CUDA device");
@@ -47,7 +52,15 @@ at::Tensor hgemm_cuda(const at::Tensor& a, const at::Tensor& b, int64_t version)
                 a.size(1) <= std::numeric_limits<int>::max() &&
                 b.size(1) <= std::numeric_limits<int>::max(), "hgemm: dim exceeds int32");
 
-    const int M = static_cast<int>(a.size(0)), K = static_cast<int>(a.size(1)), N = static_cast<int>(b.size(1));
+    const int M = checked_i32(a.size(0), "hgemm M");
+    const int K = checked_i32(a.size(1), "hgemm K");
+    const int N = checked_i32(b.size(1), "hgemm N");
+    if (version == 5) {
+        const int64_t gm = (static_cast<int64_t>(M) + 127) / 128;
+        const int64_t gn = (static_cast<int64_t>(N) + 127) / 128;
+        TORCH_CHECK(gm * gn <= static_cast<int64_t>(std::numeric_limits<unsigned int>::max()),
+                    "hgemm: grid size exceeds CUDA launch limit");
+    }
     auto out = at::empty({M, N}, a.options());
     if (M == 0 || N == 0 || K == 0) return out.zero_();
     c10::cuda::CUDAGuard guard(a.device());
@@ -85,7 +98,7 @@ std::tuple<at::Tensor, at::Tensor> w4a16_pack_cuda(const at::Tensor& weight) {
         reinterpret_cast<const __half*>(weight.data_ptr<at::Half>()),
         reinterpret_cast<uint32_t*>(qweight.data_ptr<int32_t>()),
         reinterpret_cast<__half*>(scales.data_ptr<at::Half>()),
-        static_cast<int>(N), static_cast<int>(K), s);
+        checked_i32(N, "w4a16_pack N"), checked_i32(K, "w4a16_pack K"), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return std::make_tuple(qweight, scales);
 }
@@ -107,7 +120,7 @@ at::Tensor w4a16_dequant_cuda(const at::Tensor& qweight, const at::Tensor& scale
         reinterpret_cast<const uint32_t*>(qweight.data_ptr<int32_t>()),
         reinterpret_cast<const __half*>(scales.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
-        static_cast<int>(N), static_cast<int>(K), s);
+        checked_i32(N, "w4a16_dequant N"), checked_i32(K, "w4a16_dequant K"), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
 }
@@ -145,7 +158,7 @@ at::Tensor w4a16_gemv_cuda(const at::Tensor& x, const at::Tensor& qweight, const
         reinterpret_cast<const __half*>(scales.data_ptr<at::Half>()),
         bias_ptr,
         reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
-        static_cast<int>(M), static_cast<int>(N), static_cast<int>(K), s);
+        checked_i32(M, "w4a16_gemv M"), checked_i32(N, "w4a16_gemv N"), checked_i32(K, "w4a16_gemv K"), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
 }
@@ -158,14 +171,14 @@ at::Tensor rms_norm_cuda(const at::Tensor& x, const at::Tensor& weight, double e
     TORCH_CHECK(weight.numel() == hidden, "rms_norm: hidden mismatch");
     auto out = at::empty_like(x);
     if (x.numel() == 0) return out;
-    const int rows = static_cast<int>(x.numel() / hidden);
+    const int rows = checked_i32(x.numel() / hidden, "rms_norm rows");
     c10::cuda::CUDAGuard guard(x.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(x.get_device()).stream();
     mco::launch_rms_norm(
         reinterpret_cast<const __half*>(x.data_ptr<at::Half>()),
         reinterpret_cast<const __half*>(weight.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(out.data_ptr<at::Half>()),
-        rows, static_cast<int>(hidden), static_cast<float>(eps), s);
+        rows, checked_i32(hidden, "rms_norm hidden"), static_cast<float>(eps), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
 }
@@ -183,7 +196,7 @@ std::tuple<at::Tensor, at::Tensor> fused_add_rms_norm_cuda(const at::Tensor& x, 
     auto norm_out = at::empty_like(x);
     auto res_out = at::empty_like(x);
     if (x.numel() == 0) return std::make_tuple(norm_out, res_out);
-    const int rows = static_cast<int>(x.numel() / hidden);
+    const int rows = checked_i32(x.numel() / hidden, "rms_norm rows");
     c10::cuda::CUDAGuard guard(x.device());
     cudaStream_t s = at::cuda::getCurrentCUDAStream(x.get_device()).stream();
     mco::launch_fused_add_rms_norm(
@@ -192,7 +205,7 @@ std::tuple<at::Tensor, at::Tensor> fused_add_rms_norm_cuda(const at::Tensor& x, 
         reinterpret_cast<const __half*>(weight.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(norm_out.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(res_out.data_ptr<at::Half>()),
-        rows, static_cast<int>(hidden), static_cast<float>(eps), s);
+        rows, checked_i32(hidden, "rms_norm hidden"), static_cast<float>(eps), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return std::make_tuple(norm_out, res_out);
 }
@@ -232,8 +245,11 @@ std::tuple<at::Tensor, at::Tensor> fused_rope_cuda(const at::Tensor& q, const at
         reinterpret_cast<__half*>(q_out.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(k_out.data_ptr<at::Half>()),
         cos_cache.data_ptr<float>(), sin_cache.data_ptr<float>(), positions.data_ptr<int32_t>(),
-        static_cast<int>(num_tokens), static_cast<int>(q.size(1)), static_cast<int>(k.size(1)),
-        static_cast<int>(head_dim), static_cast<int>(cos_cache.size(0)), s);
+        checked_i32(num_tokens, "fused_rope num_tokens"),
+        checked_i32(q.size(1), "fused_rope num_q_heads"),
+        checked_i32(k.size(1), "fused_rope num_kv_heads"),
+        checked_i32(head_dim, "fused_rope head_dim"),
+        checked_i32(cos_cache.size(0), "fused_rope max_seq"), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return std::make_tuple(q_out, k_out);
 }
@@ -278,7 +294,9 @@ void kv_cache_update_cuda(const at::Tensor& k_new, const at::Tensor& v_new,
         reinterpret_cast<__half*>(k_cache.data_ptr<at::Half>()),
         reinterpret_cast<__half*>(v_cache.data_ptr<at::Half>()),
         mask_ptr, pos_gpu.data_ptr<int32_t>(),
-        static_cast<int>(h_kv), static_cast<int>(max_seq), static_cast<int>(head_dim), s);
+        checked_i32(h_kv, "kv_cache_update h_kv"),
+        checked_i32(max_seq, "kv_cache_update max_seq"),
+        checked_i32(head_dim, "kv_cache_update head_dim"), s);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 

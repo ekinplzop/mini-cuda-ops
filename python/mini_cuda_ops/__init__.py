@@ -69,6 +69,12 @@ def _kv_cache_update_fake(
     attn_mask: Optional[torch.Tensor],
     pos_gpu: torch.Tensor,
 ) -> None:
+    torch._check(k_new.shape == v_new.shape and k_cache.shape == v_cache.shape)
+    torch._check(k_cache.ndim == 4 and k_cache.size(0) == 1)
+    torch._check(k_new.dtype == torch.float16 and k_cache.dtype == torch.float16)
+    torch._check(pos_gpu.dtype == torch.int32 and pos_gpu.numel() == 1)
+    if attn_mask is not None:
+        torch._check(attn_mask.dtype == torch.float16 and attn_mask.numel() >= k_cache.size(2))
     return None
 
 
@@ -152,6 +158,10 @@ def _paged_kv_cache_update_fake(
     block_table: torch.Tensor,
     pos_gpu: torch.Tensor,
 ) -> None:
+    torch._check(k_new.shape == v_new.shape and k_cache.shape == v_cache.shape)
+    torch._check(k_new.ndim == 3 and k_cache.ndim == 4 and block_table.ndim == 2)
+    torch._check(k_new.dtype == torch.float16 and k_cache.dtype == torch.float16)
+    torch._check(block_table.dtype == torch.int32 and pos_gpu.dtype == torch.int32)
     return None
 
 
