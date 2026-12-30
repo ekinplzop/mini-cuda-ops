@@ -131,7 +131,7 @@ All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid 
 
 `ncu` caught that our initial `FP32 fmaf` unpack loop hit `SM 74.53% > DRAM 72.80%` (SIMT compute-bound). Switching the 32-weight `uint4` inner loop to native **`__hfma2`** (`FP16x2` SIMD, single FP32 group scale multiply per 32 weights) shifted the kernel cleanly into the pure Memory-Bound regime:
 
-| Metric (`qwen7b_mlp_m1`, `1×18944×3584`) | Initial (`FP32 fmaf`) | Tuned (`__hfma2`) |
+| Metric (`qwen7b_mlp_m1`, `1×18944×3584`, pre-`/128` baseline) | Initial (`FP32 fmaf`) | Tuned (`__hfma2`, `/32`) |
 | :--- | :---: | :---: |
 | `ncu` DRAM Throughput | `72.80%` | **`82.80%`** (`93.6%` of `read_only_float4` `88.5%` ceiling) |
 | `ncu` SM Throughput | `74.53%` | **`45.47%`** |
@@ -154,7 +154,7 @@ All global memory indexing uses 64-bit `size_t` arithmetic, library paths avoid 
 | `qwen7b_qo_m8` | `0.0553` | `0.0409` | **`0.74×`** | `121.92` | `15.4%` | `13.6%` | `6.01e-04` | PASS |
 | `qwen7b_mlp_m8` | `0.1976` | `0.1886` | **`0.95×`** | `179.01` | `22.6%` | `20.0%` | `6.02e-04` | PASS |
 
-*(The `~3 µs` gap between `cudaEvent` `55.6 µs` and `ncu` kernel duration `52.54 µs` accounts for WSL2 host launch overhead; actual on-GPU hardware bandwidth on `qwen7b_mlp_m1` is `~666 GB/s = 84.0%` of the measured `792.42 GB/s` ceiling. For `M >= 8`, Phase 4 can add a Tensor Core W4A16 GEMM path.)*
+*(Note: The `ncu` table above records the pre-`/128` baseline where `cudaEvent` was `55.6 µs` vs `ncu` kernel duration `52.54 µs` [`~3 µs` WSL2 host launch overhead, `~666 GB/s = 84.0%` of measured `792.42 GB/s`]. In the current `/128` `benchmarks/results/w4a16_gemv.json` run, `qwen7b_mlp_m1` Event latency is `57.25 µs` / `612.31 GB/s` [`77.3%` of `792.42 GB/s`]. For `M >= 8`, Phase 4 can add a Tensor Core W4A16 GEMM path.)*
 
 ### 2.2 Fused Ops: CUDA C++ vs Triton vs PyTorch Eager (`benchmarks/results/fused_ops.json`, Post-Audit)
 
